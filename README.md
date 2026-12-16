@@ -38,9 +38,9 @@ cd Do-It
 ./install.sh
 ```
 
-The first build takes a few minutes. The script puts Do It in `~/.local/bin`, adds it to your applications menu, and starts it. No sudo is needed for this part.
+The first build takes a few minutes. Then it asks for your password and installs Do It in `/usr/local/bin`, adds it to your applications menu, and starts it.
 
-**To update later:** open Do It, go to *Settings > Updates* (or *Check for updates…* in the tray menu) and click **Update now**. Do It downloads the new version, builds it, and restarts by itself in a few minutes. It also looks for a new version once a day and sends you a notification when there is one. No password is needed, because Do It is installed just for your user. You can also update by hand with `cd Do-It && git pull && ./install.sh`. Either way, your list is kept.
+**To update later:** open Do It, go to *Settings > Updates* (or *Check for updates…* in the tray menu) and click **Update now**. Do It downloads the new version and builds it, then your desktop asks for your password to install it, and Do It restarts. It also looks for a new version once a day and sends you a notification when there is one. You can also update by hand with `cd Do-It && git pull && ./install.sh`. Either way, your list is kept.
 
 Keep the `Do-It` folder you cloned: updates are built from it.
 
@@ -50,6 +50,7 @@ Keep the `Do-It` folder you cloned: updates are built from it.
 
 - **No tray icon on XFCE:** right-click the panel, choose *Panel > Add New Items*, and add **Status Tray Plugin** (older XFCE versions call it **Notification Area**).
 - **No tray icon on GNOME:** GNOME hides tray icons by default. Install the *AppIndicator and KStatusNotifierItem Support* extension (on Debian and Ubuntu: `sudo apt install gnome-shell-extension-appindicator`, then log out and back in).
+- **No password window when updating:** the password window comes from your desktop's polkit agent, which XFCE, GNOME, KDE, Cinnamon and MATE all normally run. On a minimal setup, install one (for example `sudo apt install mate-polkit` or `lxpolkit`), or update from a terminal with `cd Do-It && git pull && ./install.sh`.
 - **No notification:** check that a notification service is running. On XFCE it's `xfce4-notifyd`. In Do It, *Settings > Show it now* sends a test.
 
 ## How it's built

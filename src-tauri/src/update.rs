@@ -122,7 +122,7 @@ pub fn run(app: &AppHandle, data_dir: &Path) -> Result<(), String> {
         format!("Couldn't download the update. If you changed files in {}, undo those changes and try again.\n\n{e}", dir.display())
     })?;
 
-    progress(app, "Building the new version. This takes a few minutes; Do It reopens when it's done.");
+    progress(app, "Building the new version. This takes a few minutes. Then your computer asks for your password to install it, and Do It reopens.");
     let log_path = data_dir.join("update.log");
     let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
