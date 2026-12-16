@@ -10,7 +10,7 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Notes, categories and priority** (High, Normal, Low) on every item. Filter by category, and sort by priority, category, newest, oldest or A to Z.
 - **Search** across titles, notes and categories. Press `/` to jump to it, and `Ctrl+N` adds a new item.
 - **Weekly reminder**: "Check your Do It list" every Monday at 10 AM. You can change the day and time in Settings. If the computer was off or Do It wasn't running, you get it the next time Do It starts. Click the notification to open your list.
-- **Lives in the tray.** Closing the window keeps it running. Use the tray menu to open it or quit.
+- **Lives in the tray, lightly.** Closing the window keeps Do It running in the tray at about 40 MB; the window and its web engine are only loaded while it is open. Use the tray menu to open it or quit.
 - **Starts when you log in** (you can turn this off in Settings).
 - **Light and dark mode**, the same paper look as My Calendar.
 - Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json`, with a backup copy from just before the last change in `list.backup.json`.

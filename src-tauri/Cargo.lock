@@ -758,9 +758,10 @@ dependencies = [
 
 [[package]]
 name = "do-it"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
+ "libc",
  "notify-rust",
  "serde",
  "serde_json",

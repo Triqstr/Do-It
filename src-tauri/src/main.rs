@@ -16,7 +16,7 @@ use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, TimeZo
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 const LIST_FILE: &str = "list.json";
 const SETTINGS_FILE: &str = "settings.json";
@@ -155,11 +155,25 @@ fn open_count(dir: &Path) -> Option<usize> {
     Some(items.iter().filter(|i| !i.get("done").and_then(|d| d.as_bool()).unwrap_or(false)).count())
 }
 
+/// Opens the window, building it if needed. The window is thrown away when
+/// it is closed, so that Do It sitting in the tray doesn't keep the web
+/// engine (and its memory) loaded.
 fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Do It")
+        .inner_size(820.0, 680.0)
+        .min_inner_size(420.0, 400.0)
+        .center()
+        .focused(true)
+        .build();
+    if let Err(e) = built {
+        eprintln!("Do It: could not open the window: {e}");
     }
 }
 
@@ -193,8 +207,21 @@ fn notify(app: &AppHandle, dir: &Path) {
     });
 }
 
+/// Clears away helper processes left over from the window before a restart.
+fn reap_children() {
+    loop {
+        let mut status = 0;
+        // SAFETY: waitpid with WNOHANG only collects children that have already exited.
+        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+        if pid <= 0 {
+            break;
+        }
+    }
+}
+
 fn reminder_loop(app: AppHandle) {
     loop {
+        reap_children();
         let state = app.state::<AppState>();
         let fire = {
             let mut s = state.settings.lock().unwrap();
@@ -299,6 +326,21 @@ fn test_reminder(app: AppHandle, state: State<AppState>) {
     notify(&app, &state.dir);
 }
 
+/// Once the window is closed, start Do It over, hidden in the tray. The web
+/// engine never gives all its memory back after the window is gone, so a
+/// fresh start brings Do It back down to its small tray-only size.
+fn restart_small() {
+    use std::os::unix::process::CommandExt;
+    // Give any last save from the window a moment to finish.
+    thread::sleep(StdDuration::from_millis(600));
+    let Some(exe) = program_path() else { return };
+    if !exe.exists() {
+        return; // replaced by an update while running; just stay as we are
+    }
+    let err = std::process::Command::new(&exe).arg("--hidden").exec();
+    eprintln!("Do It: could not restart small, staying as is: {err}");
+}
+
 // ---------- start-up ----------
 
 fn main() {
@@ -350,15 +392,19 @@ fn main() {
             thread::spawn(move || reminder_loop(handle));
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // Closing the window just tucks Do It back into the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+        .build(tauri::generate_context!())
+        .expect("Do It could not start")
+        .run(|_app, event| {
+            // Closing the window closes it for real, but Do It keeps running
+            // in the tray. Only Quit in the tray menu, which asks to exit
+            // with a code, really stops it.
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                    thread::spawn(restart_small);
+                }
             }
-        })
-        .run(tauri::generate_context!())
-        .expect("Do It could not start");
+        });
 }
 
 #[cfg(test)]

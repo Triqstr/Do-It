@@ -1,6 +1,6 @@
 [package]
 name = "do-it"
-version = "1.0.0"
+version = "1.0.1"
 description = "Do It: a journal-style to-do list that lives in your tray"
 authors = ["Triqstr"]
 license = "MIT"
@@ -16,6 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = "0.4"
 notify-rust = "4"
+libc = "0.2"
 
 [profile.release]
 strip = true

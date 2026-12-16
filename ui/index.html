@@ -270,14 +270,11 @@ function fix(it){
   it.priority = [1,2,3].includes(+it.priority) ? +it.priority : 2;
   it.created = it.created || Date.now(); it.done = !!it.done;
 }
-let saveTimer = null;
-function save(){
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const json = JSON.stringify(data, null, 1);
-    try{ if(invoke) await invoke("save_list", {json}); else localStorage.setItem("doit.list", json); }
-    catch(e){ toast("Couldn't save: " + e); }
-  }, 250);
+// Saved straight away on every change: the window can be closed at any moment.
+async function save(){
+  const json = JSON.stringify(data, null, 1);
+  try{ if(invoke) await invoke("save_list", {json}); else localStorage.setItem("doit.list", json); }
+  catch(e){ toast("Couldn't save: " + e); }
 }
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
