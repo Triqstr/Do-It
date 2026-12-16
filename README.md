@@ -10,6 +10,7 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Notes, categories and priority** (High, Normal, Low) on every item. Filter by category, and sort by priority, category, newest, oldest or A to Z.
 - **Search** across titles, notes and categories. Press `/` to jump to it, and `Ctrl+N` adds a new item.
 - **Weekly reminder**: "Check your Do It list" every Monday at 10 AM. You can change the day and time in Settings. If the computer was off or Do It wasn't running, you get it the next time Do It starts. Click the notification to open your list.
+- **Shows what is left.** The top of the tray menu says how many things are still to do.
 - **Lives in the tray, lightly.** Closing the window keeps Do It running in the tray at about 40 MB; the window and its web engine are only loaded while it is open. Use the tray menu to open it or quit.
 - **Starts when you log in** (you can turn this off in Settings).
 - **Updates in one click.** Do It tells you when there's a new version and can update itself.

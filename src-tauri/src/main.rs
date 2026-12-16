@@ -323,7 +323,7 @@ fn load_list(state: State<AppState>) -> String {
 }
 
 #[tauri::command]
-fn save_list(state: State<AppState>, json: String) -> Result<(), String> {
+fn save_list(app: AppHandle, state: State<AppState>, json: String) -> Result<(), String> {
     // Refuse anything that isn't a list, so a bug can never blank the file.
     let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     if !v.get("items").map(|i| i.is_array()).unwrap_or(false) {
@@ -333,7 +333,32 @@ fn save_list(state: State<AppState>, json: String) -> Result<(), String> {
     if path.exists() {
         let _ = fs::copy(&path, state.dir.join("list.backup.json"));
     }
-    write_atomic(&path, &json)
+    write_atomic(&path, &json)?;
+    show_count(&app, open_count(&state.dir));
+    Ok(())
+}
+
+/// The top line of the tray menu, kept up to date with how much is left to do.
+struct CountItem(MenuItem<tauri::Wry>);
+
+fn count_text(n: Option<usize>) -> String {
+    match n {
+        Some(0) | None => "Nothing to do".into(),
+        Some(1) => "1 thing to do".into(),
+        Some(n) => format!("{n} things to do"),
+    }
+}
+
+/// Shows the count in the tray menu, and in the icon's tooltip on desktops
+/// that have tooltips for tray icons.
+fn show_count(app: &AppHandle, n: Option<usize>) {
+    let text = count_text(n);
+    if let Some(item) = app.try_state::<CountItem>() {
+        let _ = item.0.set_text(&text);
+    }
+    if let Some(tray) = app.tray_by_id("do-it") {
+        let _ = tray.set_tooltip(Some(format!("Do It: {}", text.to_lowercase())));
+    }
 }
 
 #[derive(Serialize)]
@@ -522,17 +547,20 @@ fn main() {
                 just_updated: Mutex::new(just_updated),
             });
 
+            let count = MenuItem::with_id(app, "count", "", true, None::<&str>)?;
+            let sep0 = PredefinedMenuItem::separator(app)?;
             let open = MenuItem::with_id(app, "open", "Open Do It", true, None::<&str>)?;
             let upd = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &upd, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&count, &sep0, &open, &upd, &sep, &quit])?;
+            app.manage(CountItem(count));
             let mut tray = TrayIconBuilder::with_id("do-it")
                 .tooltip("Do It")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => show_window(app),
+                    "open" | "count" => show_window(app),
                     "updates" => show_page(app, "updates"),
                     "quit" => app.exit(0),
                     _ => {}
@@ -541,6 +569,8 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            let n = open_count(&app.state::<AppState>().dir);
+            show_count(app.handle(), n);
 
             if !start_hidden {
                 show_window(app.handle());
