@@ -6,6 +6,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,7 +18,7 @@ use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, TimeZo
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 const LIST_FILE: &str = "list.json";
 const SETTINGS_FILE: &str = "settings.json";
@@ -38,6 +40,14 @@ struct Settings {
     autostart: bool,
     /// Unix time of the last reminder shown. Used to catch up after the PC was off.
     last_reminded: i64,
+    /// Look for a new version of Do It once a day.
+    update_check_on: bool,
+    last_update_check: i64,
+    /// Newest version seen on GitHub, and the one we last sent a notification about.
+    latest_known: String,
+    notified_version: String,
+    /// The version that ran last time, to say "Updated" after an update.
+    last_version: String,
 }
 
 impl Default for Settings {
@@ -49,6 +59,11 @@ impl Default for Settings {
             reminder_minute: 0,
             autostart: true,
             last_reminded: 0,
+            update_check_on: true,
+            last_update_check: 0,
+            latest_known: String::new(),
+            notified_version: String::new(),
+            last_version: String::new(),
         }
     }
 }
@@ -56,6 +71,10 @@ impl Default for Settings {
 struct AppState {
     dir: PathBuf,
     settings: Mutex<Settings>,
+    /// Set while an update is downloading and building.
+    updating: Mutex<bool>,
+    /// The version we just updated to, shown once in the window.
+    just_updated: Mutex<Option<String>>,
 }
 
 fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
@@ -159,13 +178,22 @@ fn open_count(dir: &Path) -> Option<usize> {
 /// it is closed, so that Do It sitting in the tray doesn't keep the web
 /// engine (and its memory) loaded.
 fn show_window(app: &AppHandle) {
+    show_page(app, "");
+}
+
+/// Opens the window on a page ("" for the list, "updates" for Settings > Updates).
+fn show_page(app: &AppHandle, page: &str) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        if !page.is_empty() {
+            let _ = w.emit("goto", page.to_string());
+        }
         return;
     }
-    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let url = if page.is_empty() { "index.html".to_string() } else { format!("index.html#{page}") };
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
         .title("Do It")
         .inner_size(820.0, 680.0)
         .min_inner_size(420.0, 400.0)
@@ -184,12 +212,17 @@ fn notify(app: &AppHandle, dir: &Path) {
         Some(n) => format!("You have {n} things on your list."),
         None => "Time to look over what needs doing.".to_string(),
     };
+    send_notification(app, "Check your Do It list", body, "");
+}
+
+fn send_notification(app: &AppHandle, summary: &str, body: String, page: &'static str) {
     let app = app.clone();
+    let summary = summary.to_string();
     // Waiting for a click blocks, so it gets its own thread.
     thread::spawn(move || {
         let shown = notify_rust::Notification::new()
             .appname("Do It")
-            .summary("Check your Do It list")
+            .summary(&summary)
             .body(&body)
             .icon("do-it")
             // "default" is a click on the notification itself.
@@ -198,8 +231,8 @@ fn notify(app: &AppHandle, dir: &Path) {
             .show();
         match shown {
             Ok(handle) => handle.wait_for_action(|action| {
-                if action == "default" || action == "open" {
-                    show_window(&app);
+                if action == "default" {
+                    show_page(&app, page);
                 }
             }),
             Err(e) => eprintln!("Do It: could not show the notification: {e}"),
@@ -219,9 +252,48 @@ fn reap_children() {
     }
 }
 
+/// Once a day, quietly look for a new version and say so once per version.
+fn daily_update_check(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let now = Local::now().timestamp();
+    {
+        let mut s = state.settings.lock().unwrap();
+        if !s.update_check_on || now - s.last_update_check < 24 * 3600 {
+            return;
+        }
+        s.last_update_check = now;
+        save_settings(&state.dir, &s);
+    }
+    let Ok(info) = update::check(&state.dir) else { return };
+    let tell = {
+        let mut s = state.settings.lock().unwrap();
+        s.latest_known = info.latest.clone();
+        let tell = info.available && s.notified_version != info.latest;
+        if tell {
+            s.notified_version = info.latest.clone();
+        }
+        save_settings(&state.dir, &s);
+        tell
+    };
+    if tell {
+        let _ = app.emit("update-found", info.clone());
+        send_notification(
+            app,
+            &format!("Do It {} is ready", info.latest),
+            "Click to see what's new and update.".into(),
+            "updates",
+        );
+    }
+}
+
 fn reminder_loop(app: AppHandle) {
+    // Give the desktop a minute to settle after login before going online.
+    let started = Local::now().timestamp();
     loop {
         reap_children();
+        if Local::now().timestamp() - started > 60 {
+            daily_update_check(&app);
+        }
         let state = app.state::<AppState>();
         let fire = {
             let mut s = state.settings.lock().unwrap();
@@ -321,6 +393,70 @@ fn set_settings(state: State<AppState>, change: SettingsChange) -> SettingsView 
     view(&state, &s)
 }
 
+#[derive(Serialize)]
+struct UpdateStatus {
+    current: String,
+    latest_known: String,
+    available: bool,
+    just_updated: Option<String>,
+    updating: bool,
+    check_on: bool,
+}
+
+#[tauri::command]
+fn get_update_status(state: State<AppState>) -> UpdateStatus {
+    let s = state.settings.lock().unwrap();
+    UpdateStatus {
+        current: update::CURRENT.into(),
+        latest_known: s.latest_known.clone(),
+        available: update::newer(&s.latest_known, update::CURRENT),
+        just_updated: state.just_updated.lock().unwrap().take(),
+        updating: *state.updating.lock().unwrap(),
+        check_on: s.update_check_on,
+    }
+}
+
+#[tauri::command]
+async fn check_for_update(app: AppHandle) -> Result<update::UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let info = update::check(&state.dir)?;
+        let mut s = state.settings.lock().unwrap();
+        s.latest_known = info.latest.clone();
+        s.last_update_check = Local::now().timestamp();
+        save_settings(&state.dir, &s);
+        Ok(info)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn start_update(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    {
+        let mut busy = state.updating.lock().unwrap();
+        if *busy {
+            return Err("An update is already running.".into());
+        }
+        *busy = true;
+    }
+    thread::spawn(move || {
+        let state = app.state::<AppState>();
+        if let Err(e) = update::run(&app, &state.dir) {
+            *state.updating.lock().unwrap() = false;
+            let _ = app.emit("update-failed", e);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn set_update_check(state: State<AppState>, on: bool) {
+    let mut s = state.settings.lock().unwrap();
+    s.update_check_on = on;
+    save_settings(&state.dir, &s);
+}
+
 #[tauri::command]
 fn test_reminder(app: AppHandle, state: State<AppState>) {
     notify(&app, &state.dir);
@@ -329,10 +465,15 @@ fn test_reminder(app: AppHandle, state: State<AppState>) {
 /// Once the window is closed, start Do It over, hidden in the tray. The web
 /// engine never gives all its memory back after the window is gone, so a
 /// fresh start brings Do It back down to its small tray-only size.
-fn restart_small() {
+fn restart_small(app: AppHandle) {
     use std::os::unix::process::CommandExt;
     // Give any last save from the window a moment to finish.
     thread::sleep(StdDuration::from_millis(600));
+    if let Some(state) = app.try_state::<AppState>() {
+        if *state.updating.lock().unwrap() {
+            return; // the update restarts Do It itself
+        }
+    }
     let Some(exe) = program_path() else { return };
     if !exe.exists() {
         return; // replaced by an update while running; just stay as we are
@@ -356,26 +497,43 @@ fn main() {
             save_list,
             get_settings,
             set_settings,
-            test_reminder
+            test_reminder,
+            get_update_status,
+            check_for_update,
+            start_update,
+            set_update_check
         ])
         .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             fs::create_dir_all(&dir)?;
-            let settings = load_settings(&dir);
+            let mut settings = load_settings(&dir);
+            let just_updated = (!settings.last_version.is_empty() && settings.last_version != update::CURRENT)
+                .then(|| update::CURRENT.to_string());
+            if settings.last_version != update::CURRENT {
+                settings.last_version = update::CURRENT.into();
+                save_settings(&dir, &settings);
+            }
             // Keep the login entry pointing at this copy of the program.
             apply_autostart(settings.autostart);
-            app.manage(AppState { dir, settings: Mutex::new(settings) });
+            app.manage(AppState {
+                dir,
+                settings: Mutex::new(settings),
+                updating: Mutex::new(false),
+                just_updated: Mutex::new(just_updated),
+            });
 
             let open = MenuItem::with_id(app, "open", "Open Do It", true, None::<&str>)?;
+            let upd = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &upd, &sep, &quit])?;
             let mut tray = TrayIconBuilder::with_id("do-it")
                 .tooltip("Do It")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_window(app),
+                    "updates" => show_page(app, "updates"),
                     "quit" => app.exit(0),
                     _ => {}
                 });
@@ -401,7 +559,8 @@ fn main() {
             if let RunEvent::ExitRequested { api, code, .. } = event {
                 if code.is_none() {
                     api.prevent_exit();
-                    thread::spawn(restart_small);
+                    let app = _app.clone();
+                    thread::spawn(move || restart_small(app));
                 }
             }
         });

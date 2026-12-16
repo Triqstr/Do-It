@@ -12,6 +12,7 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Weekly reminder**: "Check your Do It list" every Monday at 10 AM. You can change the day and time in Settings. If the computer was off or Do It wasn't running, you get it the next time Do It starts. Click the notification to open your list.
 - **Lives in the tray, lightly.** Closing the window keeps Do It running in the tray at about 40 MB; the window and its web engine are only loaded while it is open. Use the tray menu to open it or quit.
 - **Starts when you log in** (you can turn this off in Settings).
+- **Updates in one click.** Do It tells you when there's a new version and can update itself.
 - **Light and dark mode**, the same paper look as My Calendar.
 - Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json`, with a backup copy from just before the last change in `list.backup.json`.
 
@@ -39,7 +40,9 @@ cd Do-It
 
 The first build takes a few minutes. The script puts Do It in `~/.local/bin`, adds it to your applications menu, and starts it. No sudo is needed for this part.
 
-**To update later:** `cd Do-It && git pull && ./install.sh`. Your list is kept.
+**To update later:** open Do It, go to *Settings > Updates* (or *Check for updates…* in the tray menu) and click **Update now**. Do It downloads the new version, builds it, and restarts by itself in a few minutes. It also looks for a new version once a day and sends you a notification when there is one. No password is needed, because Do It is installed just for your user. You can also update by hand with `cd Do-It && git pull && ./install.sh`. Either way, your list is kept.
+
+Keep the `Do-It` folder you cloned: updates are built from it.
 
 **To remove it:** `./uninstall.sh`. Your list is kept unless you run `./uninstall.sh --delete-list`.
 

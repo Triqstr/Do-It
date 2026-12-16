@@ -2,14 +2,21 @@
 # Build Do It and install it for your user (no sudo needed for this part).
 set -e
 cd "$(dirname "$0")"
+# Rust's usual home, in case this runs from Do It's own updater rather than a terminal.
+PATH="$HOME/.cargo/bin:$PATH"
 
 echo "Building Do It (the first build takes a few minutes)..."
 (cd src-tauri && cargo build --release)
 
 BIN="$HOME/.local/bin"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/io.github.triqstr.doit"
 APPS="$HOME/.local/share/applications"
 ICONS="$HOME/.local/share/icons/hicolor"
 mkdir -p "$BIN" "$APPS" "$ICONS/32x32/apps" "$ICONS/128x128/apps" "$ICONS/512x512/apps"
+
+# Remember this folder, so Do It can update itself from it.
+mkdir -p "$DATA"
+pwd > "$DATA/source-dir"
 
 # Stop a running copy so the new one can replace it.
 pkill -x do-it 2>/dev/null || true

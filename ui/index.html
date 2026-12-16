@@ -85,7 +85,7 @@
   .pri.p3{color:var(--muted);border:1px solid var(--line)}
   .when{font-size:12px;color:var(--muted);white-space:nowrap}
   li.done .title{text-decoration:line-through;opacity:.65}
-  .empty{padding:40px 12px 40px 66px;color:var(--muted);background:var(--paper)}
+  .empty{display:block!important;padding:40px 12px 40px 66px;color:var(--muted);background:var(--paper)}
   mark{background:var(--gold);color:#1a1a1a;border-radius:2px;padding:0 1px}
 
   /* Settings */
@@ -107,6 +107,13 @@
     background:repeating-linear-gradient(var(--field) 0 27px,var(--rule) 27px 28px)}
   .dlg .btns{display:flex;gap:8px;margin-top:6px}
 
+  #updBanner{max-width:900px;margin:12px auto 0;padding:0 12px}
+  #updBanner .card{background:var(--accent-soft);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #updBanner .card.bad{background:var(--hi-soft);border-color:var(--hi)}
+  #updBanner .msg{flex:1;min-width:200px;white-space:pre-wrap}
+  #updNotes{margin:4px 0 0;padding-left:20px;font-size:14px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
   #toasts{position:fixed;right:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px}
   .toast{background:#2b2a27;color:#fff;border:1px solid #4a4741;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center}
   .toast span{flex:1;font-size:14px}
@@ -133,6 +140,8 @@
     <button class="btn primary" id="addBtn">+ Add</button>
   </div>
 </header>
+
+<div id="updBanner" class="hidden"><div class="card"><span class="msg" id="updMsg"></span><span id="updBtns"></span></div></div>
 
 <main>
   <!-- TO DO -->
@@ -188,6 +197,15 @@
 
       <h3>Starting up</h3>
       <div class="line"><label><input type="checkbox" id="sAuto"> Start Do It in the tray when I log in</label></div>
+
+      <h3 id="updates">Updates</h3>
+      <div class="line"><span>You have Do It <b id="uCur"></b>.</span>
+        <button class="btn small" id="uCheck">Check for updates</button>
+        <button class="btn small primary hidden" id="uGo">Update now</button>
+      </div>
+      <div class="line" id="uStatus" style="display:block;white-space:pre-wrap"></div>
+      <div class="line"><label><input type="checkbox" id="uAuto"> Look for a new version once a day and tell me</label></div>
+      <div class="line muted" style="font-size:14px">Updating downloads the new version from GitHub, builds it and restarts Do It. It takes a few minutes and your list is kept.</div>
 
       <h3>Look</h3>
       <div class="line">Colors
@@ -506,8 +524,90 @@ async function changeSettings(){
 $("sTest").onclick = () => invoke ? invoke("test_reminder") : toast("Reminders only show in the installed app.");
 $("sTheme").onchange = e => { localStorage.setItem("doit.theme", e.target.value); applyTheme(); };
 
+// ---------- updates ----------
+let upd = {available:false, latest:"", updating:false};
+function banner(html, buttons, bad){
+  const b = $("updBanner");
+  if(!html){ b.classList.add("hidden"); return; }
+  b.classList.remove("hidden");
+  b.firstElementChild.classList.toggle("bad", !!bad);
+  $("updMsg").innerHTML = html;
+  const box = $("updBtns"); box.innerHTML = "";
+  (buttons || []).forEach(([label, fn, primary]) => {
+    const x = document.createElement("button");
+    x.className = "btn small" + (primary ? " primary" : ""); x.textContent = label; x.onclick = fn;
+    box.appendChild(x); box.append(" ");
+  });
+}
+function offerUpdate(){
+  if(!upd.available || upd.updating) return;
+  banner(`<b>Do It ${esc(upd.latest)} is ready.</b> You have ${esc(upd.current || "")}.`,
+    [["Update now", startUpdate, true], ["What's new", () => goUpdates(true)], ["Later", () => banner("")]]);
+  $("uGo").classList.remove("hidden");
+}
+function busy(msg){
+  upd.updating = true;
+  banner(`<span class="spin"></span>${esc(msg)}`);
+  $("uStatus").innerHTML = `<span class="spin"></span>${esc(msg)}`;
+  ["uCheck","uGo"].forEach(id => $(id).disabled = true);
+}
+async function startUpdate(){
+  if(!invoke) return;
+  busy("Starting the update…");
+  try{ await invoke("start_update"); }catch(e){ failed(String(e)); }
+}
+function failed(msg){
+  upd.updating = false;
+  ["uCheck","uGo"].forEach(id => $(id).disabled = false);
+  banner(`<b>The update didn't finish.</b>\n${esc(msg)}`, [["Close", () => banner("")]], true);
+  $("uStatus").textContent = "";
+}
+async function checkNow(){
+  if(!invoke){ $("uStatus").textContent = "Updates only work in the installed app."; return; }
+  $("uCheck").disabled = true;
+  $("uStatus").innerHTML = `<span class="spin"></span>Checking GitHub…`;
+  try{
+    const info = await invoke("check_for_update");
+    upd.available = info.available; upd.latest = info.latest; upd.current = info.current;
+    if(info.available){
+      $("uStatus").innerHTML = `<b>Do It ${esc(info.latest)} is ready.</b>` +
+        (info.notes.length ? `<ul id="updNotes">${info.notes.map(n => "<li>" + esc(n) + "</li>").join("")}</ul>` : "");
+      offerUpdate();
+    } else {
+      $("uStatus").textContent = `You're up to date (${info.current}).`;
+      $("uGo").classList.add("hidden"); banner("");
+    }
+  }catch(e){ $("uStatus").textContent = String(e); }
+  $("uCheck").disabled = false;
+}
+function goUpdates(check){
+  show("settings");
+  setTimeout(() => $("updates").scrollIntoView({behavior:"smooth", block:"start"}), 50);
+  if(check && !upd.updating) checkNow();
+}
+$("uCheck").onclick = checkNow;
+$("uGo").onclick = startUpdate;
+$("uAuto").onchange = e => invoke && invoke("set_update_check", {on: e.target.checked});
+
+async function initUpdates(){
+  if(!invoke){ $("uCur").textContent = "(browser preview)"; return; }
+  const st = await invoke("get_update_status");
+  $("uCur").textContent = st.current; $("uAuto").checked = st.check_on;
+  upd = {available: st.available, latest: st.latest_known, current: st.current, updating: st.updating};
+  if(st.just_updated) toast(`Updated to Do It ${st.just_updated}.`);
+  if(st.updating) busy("Updating…");
+  else offerUpdate();
+  const ev = T.event;
+  ev.listen("update-progress", e => busy(e.payload));
+  ev.listen("update-failed", e => failed(e.payload));
+  ev.listen("update-found", e => { upd.available = true; upd.latest = e.payload.latest; offerUpdate(); });
+  ev.listen("goto", e => { if(e.payload === "updates") goUpdates(true); });
+  if(location.hash === "#updates") goUpdates(true);
+}
+
 // ---------- go ----------
 load().then(draw);
+initUpdates().catch(e => console.error(e));
 </script>
 </body>
 </html>
