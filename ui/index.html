@@ -255,7 +255,7 @@
     <h3 id="askText">Are you sure?</h3>
     <div class="btns">
       <button class="btn danger" value="yes" id="askYes">Yes</button>
-      <button class="btn" value="no">Cancel</button>
+      <button class="btn" value="no" id="askNo">Cancel</button>
     </div>
   </form>
 </dialog>
@@ -412,10 +412,21 @@ function onListClick(e){
 $("todoList").addEventListener("click", onListClick);
 $("doneList").addEventListener("click", onListClick);
 
-$("quick").addEventListener("submit", e => {
+function noCategoryOk(){
+  return ask("This has no category. Save it anyway?", "Save without a category", "Add a category", false);
+}
+$("quick").addEventListener("submit", async e => {
   e.preventDefault();
   const t = $("quickText").value.trim(); if(!t) return;
   const cat = catFilter && catFilter !== "\u0000none" ? catFilter : "";
+  if(!cat && !(await noCategoryOk())){
+    // Open the full form with the title filled in, ready for a category.
+    $("quickText").value = "";
+    openEditor(null);
+    $("fTitle").value = t;
+    $("fCat").focus();
+    return;
+  }
   data.items.push({id:uid(), title:t, notes:"", category:cat, priority:2, created:Date.now(), done:false});
   $("quickText").value = "";
   save(); draw();
@@ -439,6 +450,13 @@ $("dlg").addEventListener("close", async () => {
   const how = $("dlg").returnValue;
   if(how === "save"){
     const title = $("fTitle").value.trim(); if(!title) return;
+    if(!$("fCat").value.trim() && !(await noCategoryOk())){
+      // Back to the form, everything as typed, cursor in Category.
+      $("dlg").returnValue = "";
+      $("dlg").showModal();
+      $("fCat").focus();
+      return;
+    }
     const it = editing || {id:uid(), created:Date.now(), done:false};
     it.title = title; it.category = $("fCat").value.trim(); it.priority = +$("fPri").value; it.notes = $("fNotes").value.replace(/\s+$/, "");
     if(!editing) data.items.push(it);
@@ -462,9 +480,11 @@ $("clearDone").onclick = async () => {
   }
 };
 
-function ask(text){
+function ask(text, yes, no, danger = true){
   return new Promise(res => {
     const d = $("ask"); $("askText").textContent = text; d.returnValue = "";
+    $("askYes").textContent = yes || "Yes"; $("askNo").textContent = no || "Cancel";
+    $("askYes").className = "btn " + (danger ? "danger" : "primary");
     d.addEventListener("close", () => res(d.returnValue === "yes"), {once:true});
     d.showModal(); $("askYes").focus();
   });
