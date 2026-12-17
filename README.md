@@ -15,7 +15,8 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Starts when you log in** (you can turn this off in Settings).
 - **Updates in one click.** Do It tells you when there's a new version and can update itself.
 - **Light and dark mode**, the same paper look as My Calendar.
-- Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json`, with a backup copy from just before the last change in `list.backup.json`.
+- **On your Android phone too.** The Do It phone app keeps the same list, shared with your PC by [Syncthing](https://syncthing.net). See below.
+- Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json` (or in your Syncthing folder once you share it), with a backup copy from just before the last change in `list.backup.json`.
 
 ## Install
 
@@ -47,6 +48,24 @@ Keep the `Do-It` folder you cloned: updates are built from it.
 
 **To remove it:** `./uninstall.sh`. Your list is kept unless you run `./uninstall.sh --delete-list`.
 
+## Do It on your Android phone
+
+The phone app shows the same list as the PC. The two don't talk to each other directly: Syncthing keeps one file, `list.json`, the same on both. Change the list on either and the other shows it within a few seconds of Syncthing syncing. If you change it on both while they can't reach each other, Do It puts both sets of changes together the next time they sync, so nothing is lost.
+
+**1. Install Syncthing** on the PC (`sudo apt install syncthing`, then start it from your applications menu) and on the phone (*Syncthing-Fork* from F-Droid or Google Play). Connect the two by adding each as a device in the other, as Syncthing's own guide explains.
+
+**2. Install Do It on the phone.** On the phone, open the [Releases page](../../releases), tap the newest *Do It for Android*, and tap the `Do-It-….apk` file to download it. Open it, and allow your browser to install apps if Android asks. (Android may warn that the app is from an unknown developer: it's this one.)
+
+**3. Open Do It on the phone** and let it manage files when it asks. It keeps your list in a folder called **Do It** on the phone's storage.
+
+**4. Share that folder.** In Syncthing on the phone, add a folder: pick the **Do It** folder on the phone's storage, and tick your PC under *Sharing*. On the PC, accept the folder when Syncthing offers it and save it as, for example, `~/Sync/Do It`.
+
+**5. Point Do It on the PC at it.** Open Do It on the PC, go to *Settings > Share with your phone*, type the same folder (`~/Sync/Do It`) and click **Use this folder**. Your PC list moves into that folder and is combined with anything you already added on the phone.
+
+To stop sharing, click **Stop sharing** in the same place: the list moves back to Do It's own folder on the PC.
+
+The weekly reminder stays on the PC. The phone app is built on GitHub from the `mobile` folder each time it changes (see `.github/workflows/android.yml`); `mobile/signing` holds the key it is signed with, so a newer version installs over the old one and keeps your list.
+
 ## If something doesn't show up
 
 - **No tray icon on XFCE:** right-click the panel, choose *Panel > Add New Items*, and add **Status Tray Plugin** (older XFCE versions call it **Notification Area**).
@@ -58,5 +77,7 @@ Keep the `Do-It` folder you cloned: updates are built from it.
 
 - `src-tauri/src/main.rs`: the tray icon, saving the list, settings, the weekly reminder and starting at login.
 - `ui/index.html`: the window (the list, the Done page, search and settings).
+- `src-tauri/src/listfile.rs`: reading and saving the list, and putting the phone's and the PC's changes together. The phone app uses it too.
+- `mobile/`: the Android app. It uses the same `ui/index.html`.
 
 For quick changes to the window, run `cargo run` in `src-tauri`.
