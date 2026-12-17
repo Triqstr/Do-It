@@ -23,7 +23,8 @@ abstract class BuildTask : DefaultTask() {
 
     @TaskAction
     fun assemble() {
-        val executable = """node""";
+        // The Tauri command line, installed with: npm install --global @tauri-apps/cli@2
+        val executable = """tauri""";
         try {
             runTauriCli(executable)
         } catch (e: Exception) {
@@ -55,7 +56,7 @@ abstract class BuildTask : DefaultTask() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val args = listOf("../../../../tmp/tcli/node_modules/.bin/tauri", "android", "android-studio-script");
+        val args = listOf("android", "android-studio-script");
 
         execOperations.exec {
             workingDir(File(projectDir, rootDirRel))
