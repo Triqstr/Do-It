@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Do It</title>
 <script>
+// The phone app shares this page with the PC app.
+if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add("phone");
 // Light / dark / match device, same as My Calendar.
 (function(){
   var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -53,6 +55,7 @@
   input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
   main{max-width:900px;margin:0 auto;padding:12px}
   .hidden{display:none!important}
+  html.phone .pc-only, html:not(.phone) .phone-only{display:none!important}
   .muted{color:var(--muted)}
 
   /* The journal page */
@@ -181,6 +184,7 @@
   <section id="v-settings" class="page hidden">
     <div class="pagehead"><h2>Settings</h2></div>
     <div class="set">
+      <div class="pc-only">
       <h3>Weekly reminder</h3>
       <div class="line"><label><input type="checkbox" id="sRemOn"> Remind me to check my Do It list</label></div>
       <div class="line">
@@ -206,16 +210,25 @@
       <div class="line" id="uStatus" style="display:block;white-space:pre-wrap"></div>
       <div class="line"><label><input type="checkbox" id="uAuto"> Look for a new version once a day and tell me</label></div>
       <div class="line muted" style="font-size:14px">Updating downloads the new version from GitHub, builds it and restarts Do It. It takes a few minutes and your list is kept.</div>
+      </div>
 
       <h3>Look</h3>
       <div class="line">Colors
         <select id="sTheme"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </div>
 
-      <h3>Your list</h3>
-      <div class="line" style="font-size:14px">Saved in <code id="sFolder">…</code></div>
-      <div class="line muted" style="font-size:14px">list.json is your list. list.backup.json is the copy from just before the last change. Copy the folder to back it up.</div>
-      <div class="line muted" style="font-size:14px">Closing the window keeps Do It running in the tray. To stop it, use Quit in the tray menu.</div>
+      <h3 id="sync"><span class="pc-only">Share with your phone</span><span class="phone-only">Share with your PC</span></h3>
+      <div class="line" style="font-size:14px">Your list is in <code id="sFolder">…</code></div>
+      <div class="line muted pc-only" style="font-size:14px;display:block">To have the same list on your phone, keep it in a folder that Syncthing shares with your phone, for example <code>~/Sync/Do It</code>. Type the folder here and choose <b>Use this folder</b>. Your list moves there, and if the phone's list is already there, the two are put together.</div>
+      <div class="line muted phone-only" style="font-size:14px;display:block">In the Syncthing app on this phone, share this folder with your PC. On the PC, open Do It, go to <i>Settings</i> and choose the same Syncthing folder there.</div>
+      <div class="line">
+        <input type="text" id="sSyncDir" placeholder="~/Sync/Do It" autocomplete="off" style="flex:1;min-width:200px">
+        <button class="btn small primary" id="sSyncUse">Use this folder</button>
+        <button class="btn small pc-only hidden" id="sSyncOff">Stop sharing</button>
+      </div>
+      <div class="line hidden" id="sSyncMsg" style="display:block;white-space:pre-wrap"></div>
+      <div class="line muted" style="font-size:14px;display:block">If you change the list on both while they can't reach each other, Do It puts the changes together the next time they sync. A copy from just before the last change is kept in <code id="sData">…</code> as list.backup.json.</div>
+      <div class="line muted pc-only" style="font-size:14px">Closing the window keeps Do It running in the tray. To stop it, use Quit in the tray menu.</div>
     </div>
   </section>
 </main>
@@ -269,30 +282,72 @@ const invoke = T && T.core ? T.core.invoke : null;   // null when opened in a pl
 const $ = id => document.getElementById(id);
 const PRI = {1:"High", 2:"Normal", 3:"Low"};
 
-let data = {version:1, items:[]};
+let data = {version:1, items:[], deleted:{}};
+let lastText = "";          // the list as last read or saved, to spot changes from the other device
 let view = "todo", catFilter = "", query = "";
 let sort = localStorage.getItem("doit.sort") || "priority";
 
 // ---------- load & save ----------
 async function load(){
   let text = "";
-  try{ text = invoke ? await invoke("load_list") : (localStorage.getItem("doit.list") || ""); }catch(e){ console.error(e); }
+  try{ text = invoke ? await invoke("load_list") : (localStorage.getItem("doit.list") || ""); }
+  catch(e){ cantOpen(e); return false; }
+  cantOpen(null);
+  lastText = text;
   if(text){
-    try{ const d = JSON.parse(text); if(d && Array.isArray(d.items)) data = d; }catch(e){ toast("Your list file couldn't be read. Starting a fresh page; the old file is untouched until you add something."); }
+    try{ const d = JSON.parse(text); if(d && Array.isArray(d.items)) adopt(d); }catch(e){ toast("Your list file couldn't be read. Starting a fresh page; the old file is kept as list.unreadable.json."); }
   }
+  return true;
+}
+function adopt(d){
+  data = d;
+  if(!data.deleted || typeof data.deleted !== "object") data.deleted = {};
   data.items.forEach(fix);
 }
+let openErr = false;
+function cantOpen(e){
+  if(!e){ if(openErr){ openErr = false; banner(""); } return; }
+  openErr = true;
+  const phone = document.documentElement.classList.contains("phone");
+  banner(`<b>Do It can't open your list.</b>\n${esc(String(e))}` +
+    (phone ? "\nIf Android asked, allow Do It to manage all files, then come back here. Or pick another folder in Settings." : ""),
+    [["Try again", refresh], ["Settings", () => goSync()]], true);
+}
+// Picks up changes that Syncthing brought in from the other device.
+async function refresh(){
+  if(!invoke || document.hidden || document.querySelector("dialog[open]")) return;
+  let text;
+  try{ text = await invoke("load_list"); }catch(e){ cantOpen(e); return; }
+  cantOpen(null);
+  if(text === lastText) return;
+  lastText = text;
+  try{ const d = JSON.parse(text); if(d && Array.isArray(d.items)){ adopt(d); draw(); } }catch(e){}
+}
+setInterval(refresh, 4000);
+document.addEventListener("visibilitychange", refresh);
+window.addEventListener("focus", refresh);
 function fix(it){
   it.id = it.id || uid(); it.title = String(it.title || "");
   it.notes = String(it.notes || ""); it.category = String(it.category || "").trim();
   it.priority = [1,2,3].includes(+it.priority) ? +it.priority : 2;
   it.created = it.created || Date.now(); it.done = !!it.done;
+  it.updated = it.updated || Math.max(it.created, it.doneAt || 0);
 }
+// Marks an item as just changed, so it wins when the lists are put together.
+function touch(it){ it.updated = Date.now(); delete data.deleted[it.id]; }
+function forget(it){ data.deleted[it.id] = Date.now(); }
 // Saved straight away on every change: the window can be closed at any moment.
-async function save(){
+let saving = Promise.resolve();
+function save(){
   const json = JSON.stringify(data, null, 1);
-  try{ if(invoke) await invoke("save_list", {json}); else localStorage.setItem("doit.list", json); }
-  catch(e){ toast("Couldn't save: " + e); }
+  saving = saving.then(async () => {
+    if(!invoke){ localStorage.setItem("doit.list", json); return; }
+    const r = await invoke("save_list", {json});
+    lastText = r.json;
+    // The other device changed things too: show the list with both.
+    if(r.changed){ adopt(JSON.parse(r.json)); draw(); }
+  }).catch(e => toast("Couldn't save: " + e));
+  return saving;
 }
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
@@ -400,8 +455,9 @@ function find(id){ return data.items.find(it => it.id === id); }
 function setDone(it, done){
   it.done = done;
   if(done) it.doneAt = Date.now(); else delete it.doneAt;
-  save(); draw();
-  toast(done ? `Done: ${it.title}` : `Back on the list: ${it.title}`, "Undo", () => setDone(it, !done));
+  touch(it); save(); draw();
+  const id = it.id;
+  toast(done ? `Done: ${it.title}` : `Back on the list: ${it.title}`, "Undo", () => { const x = find(id); if(x) setDone(x, !done); });
 }
 function onListClick(e){
   const li = e.target.closest("li[data-id]"); if(!li) return;
@@ -427,14 +483,15 @@ $("quick").addEventListener("submit", async e => {
     $("fCat").focus();
     return;
   }
-  data.items.push({id:uid(), title:t, notes:"", category:cat, priority:2, created:Date.now(), done:false});
+  const now = Date.now();
+  data.items.push({id:uid(), title:t, notes:"", category:cat, priority:2, created:now, updated:now, done:false});
   $("quickText").value = "";
   save(); draw();
 });
 
-let editing = null;
+let editing = null;   // the id of the item being edited
 function openEditor(it){
-  editing = it || null;
+  editing = it ? it.id : null;
   $("dlgTitle").textContent = it ? (it.done ? "Done item" : "Edit item") : "New item";
   $("fTitle").value = it ? it.title : "";
   $("fCat").value = it ? it.category : (catFilter && catFilter !== "\u0000none" ? catFilter : "");
@@ -457,16 +514,22 @@ $("dlg").addEventListener("close", async () => {
       $("fCat").focus();
       return;
     }
-    const it = editing || {id:uid(), created:Date.now(), done:false};
+    // Found again by id: the list may have been refreshed from the other device meanwhile.
+    const old = editing && find(editing);
+    const it = old || {id:uid(), created:Date.now(), done:false};
     it.title = title; it.category = $("fCat").value.trim(); it.priority = +$("fPri").value; it.notes = $("fNotes").value.replace(/\s+$/, "");
-    if(!editing) data.items.push(it);
+    touch(it);
+    if(!old) data.items.push(it);
     save(); draw();
-  } else if(how === "delete" && editing){
-    const it = editing;
+  } else if(how === "delete" && editing && find(editing)){
+    const it = find(editing);
     if(await ask(`Delete “${it.title}”?`)){
       const at = data.items.indexOf(it);
-      data.items.splice(at, 1); save(); draw();
-      toast("Deleted: " + it.title, "Undo", () => { data.items.splice(at, 0, it); save(); draw(); });
+      data.items.splice(at, 1); forget(it); save(); draw();
+      toast("Deleted: " + it.title, "Undo", () => {
+        if(find(it.id)) return;
+        data.items.splice(Math.min(at, data.items.length), 0, it); touch(it); save(); draw();
+      });
     }
   }
   editing = null;
@@ -476,6 +539,7 @@ $("addBtn").onclick = () => openEditor(null);
 $("clearDone").onclick = async () => {
   const n = data.items.filter(it => it.done).length;
   if(await ask(`Delete all ${n} done item${n === 1 ? "" : "s"} for good?`)){
+    data.items.filter(it => it.done).forEach(forget);
     data.items = data.items.filter(it => !it.done); save(); draw();
   }
 };
@@ -525,7 +589,11 @@ function showSettings(s){
   $("sRemDay").value = s.reminder_day;
   $("sRemTime").value = pad(s.reminder_hour) + ":" + pad(s.reminder_minute);
   $("sAuto").checked = s.autostart;
-  $("sFolder").textContent = s.data_folder || "(this browser)";
+  $("sFolder").textContent = s.list_dir || "(this browser)";
+  $("sData").textContent = s.data_folder || "(this browser)";
+  if(document.activeElement !== $("sSyncDir")) $("sSyncDir").value = s.list_folder || (s.phone ? s.list_dir : "");
+  $("sSyncOff").classList.toggle("hidden", !s.list_folder);
+  if(s.phone) return;
   $("sNext").textContent = s.next_reminder ? "Next reminder: " + s.next_reminder : "The weekly reminder is off.";
   ["sRemDay","sRemTime","sTest"].forEach(id => $(id).disabled = !s.reminder_on);
 }
@@ -542,6 +610,24 @@ async function changeSettings(){
 }
 ["sRemOn","sRemDay","sRemTime","sAuto"].forEach(id => $(id).addEventListener("change", changeSettings));
 $("sTest").onclick = () => invoke ? invoke("test_reminder") : toast("Reminders only show in the installed app.");
+async function useFolder(folder){
+  if(!invoke) return;
+  const msg = $("sSyncMsg");
+  msg.classList.remove("hidden"); msg.textContent = "Moving your list…";
+  try{
+    showSettings(await invoke("set_list_folder", {folder}));
+    msg.textContent = folder ? "Done. Your list is now kept in this folder." : "Done. Your list is back in Do It's own folder and no longer shared.";
+    await refresh();
+  }catch(e){ msg.textContent = String(e); }
+}
+$("sSyncUse").onclick = () => useFolder($("sSyncDir").value.trim());
+$("sSyncOff").onclick = async () => {
+  if(await ask("Stop sharing? Your list moves back into Do It's own folder on this PC, and changes on the phone won't show up here any more.", "Stop sharing")) useFolder("");
+};
+function goSync(){
+  show("settings");
+  setTimeout(() => $("sync").scrollIntoView({behavior:"smooth", block:"start"}), 50);
+}
 $("sTheme").onchange = e => { localStorage.setItem("doit.theme", e.target.value); applyTheme(); };
 
 // ---------- updates ----------
@@ -611,6 +697,7 @@ $("uAuto").onchange = e => invoke && invoke("set_update_check", {on: e.target.ch
 
 async function initUpdates(){
   if(!invoke){ $("uCur").textContent = "(browser preview)"; return; }
+  if(document.documentElement.classList.contains("phone")) return;
   const st = await invoke("get_update_status");
   $("uCur").textContent = st.current; $("uAuto").checked = st.check_on;
   upd = {available: st.available, latest: st.latest_known, current: st.current, updating: st.updating};
@@ -626,7 +713,7 @@ async function initUpdates(){
 }
 
 // ---------- go ----------
-load().then(draw);
+load().then(draw).then(() => { if(location.hash === "#sync") goSync(); });
 initUpdates().catch(e => console.error(e));
 </script>
 </body>

@@ -1,0 +1,89 @@
+# Builds Do It for Android (an .apk to install on the phone).
+# Every change to main that touches the app makes a GitHub release with the
+# .apk attached, named after the version in mobile/tauri.conf.json.
+name: Android app
+
+on:
+  push:
+    paths:
+      - "mobile/**"
+      - "ui/**"
+      - "src-tauri/src/listfile.rs"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install the Android NDK
+        run: |
+          sdkmanager --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile
+
+      - name: Install the Tauri command line
+        run: npm install --global @tauri-apps/cli@2
+
+      - name: Point the build at the signing key
+        run: |
+          cat > mobile/gen/android/keystore.properties <<PROPS
+          storeFile=$GITHUB_WORKSPACE/mobile/signing/do-it.jks
+          keyAlias=do-it
+          password=do-it-android
+          PROPS
+
+      - name: Build the app
+        working-directory: mobile
+        run: tauri android build --apk --target aarch64 --target armv7 --ci
+
+      - name: Name the app file
+        id: apk
+        run: |
+          VERSION=$(jq -r .version mobile/tauri.conf.json)
+          APK=$(find mobile/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          test -n "$APK"
+          cp "$APK" "Do-It-$VERSION.apk"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file=Do-It-$VERSION.apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Do-It-android
+          path: ${{ steps.apk.outputs.file }}
+
+      - name: Publish it as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          FILE: ${{ steps.apk.outputs.file }}
+        run: |
+          TAG="android-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" --title "Do It for Android $VERSION" \
+              --notes "Open this page on your phone and tap **$FILE** to download it, then open it to install. See the README for setting up Syncthing."
+          fi

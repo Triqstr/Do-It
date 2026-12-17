@@ -6,6 +6,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod listfile;
 mod update;
 
 use std::fs;
@@ -20,7 +21,6 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
-const LIST_FILE: &str = "list.json";
 const SETTINGS_FILE: &str = "settings.json";
 const AUTOSTART_FILE: &str = "do-it.desktop";
 
@@ -48,6 +48,9 @@ struct Settings {
     notified_version: String,
     /// The version that ran last time, to say "Updated" after an update.
     last_version: String,
+    /// The folder the list is kept in, if not Do It's own data folder.
+    /// Set to a Syncthing folder to share the list with the phone.
+    list_folder: String,
 }
 
 impl Default for Settings {
@@ -64,6 +67,7 @@ impl Default for Settings {
             latest_known: String::new(),
             notified_version: String::new(),
             last_version: String::new(),
+            list_folder: String::new(),
         }
     }
 }
@@ -77,13 +81,36 @@ struct AppState {
     just_updated: Mutex<Option<String>>,
 }
 
-fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+use listfile::write_atomic;
+
+impl AppState {
+    /// Where list.json is: the shared folder if one is set, otherwise the data folder.
+    fn list_dir(&self) -> PathBuf {
+        list_dir_of(&self.dir, &self.settings.lock().unwrap())
     }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn list_dir_of(dir: &Path, s: &Settings) -> PathBuf {
+    if s.list_folder.is_empty() {
+        dir.to_path_buf()
+    } else {
+        PathBuf::from(&s.list_folder)
+    }
+}
+
+/// Turns what was typed into a folder path, allowing ~ for the home folder.
+fn folder_from(typed: &str) -> Result<PathBuf, String> {
+    let typed = typed.trim();
+    let path = if typed == "~" || typed.starts_with("~/") {
+        let home = std::env::var_os("HOME").ok_or("Couldn't find your home folder.")?;
+        PathBuf::from(home).join(typed.trim_start_matches('~').trim_start_matches('/'))
+    } else {
+        PathBuf::from(typed)
+    };
+    if !path.is_absolute() {
+        return Err("Type the whole folder path, for example ~/Sync/Do It".into());
+    }
+    Ok(path)
 }
 
 fn save_settings(dir: &Path, s: &Settings) {
@@ -168,10 +195,7 @@ fn last_due(now: DateTime<Local>, day: u32, hour: u32, minute: u32) -> Option<Da
 }
 
 fn open_count(dir: &Path) -> Option<usize> {
-    let text = fs::read_to_string(dir.join(LIST_FILE)).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let items = v.get("items")?.as_array()?;
-    Some(items.iter().filter(|i| !i.get("done").and_then(|d| d.as_bool()).unwrap_or(false)).count())
+    listfile::open_count(dir)
 }
 
 /// Opens the window, building it if needed. The window is thrown away when
@@ -309,8 +333,15 @@ fn reminder_loop(app: AppHandle) {
             }
         };
         if fire {
-            notify(&app, &state.dir);
+            notify(&app, &state.list_dir());
         }
+        // Keep the tray count right when Syncthing brings in changes from the
+        // phone, and tidy away any conflict copies it left.
+        let list_dir = state.list_dir();
+        if listfile::has_conflicts(&list_dir) {
+            let _ = listfile::read(&list_dir, &state.dir);
+        }
+        show_count(&app, open_count(&list_dir));
         thread::sleep(StdDuration::from_secs(30));
     }
 }
@@ -318,24 +349,32 @@ fn reminder_loop(app: AppHandle) {
 // ---------- commands the window calls ----------
 
 #[tauri::command]
-fn load_list(state: State<AppState>) -> String {
-    fs::read_to_string(state.dir.join(LIST_FILE)).unwrap_or_default()
+fn load_list(state: State<AppState>) -> Result<String, String> {
+    listfile::read(&state.list_dir(), &state.dir)
 }
 
 #[tauri::command]
-fn save_list(app: AppHandle, state: State<AppState>, json: String) -> Result<(), String> {
-    // Refuse anything that isn't a list, so a bug can never blank the file.
-    let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-    if !v.get("items").map(|i| i.is_array()).unwrap_or(false) {
-        return Err("not a Do It list".into());
-    }
-    let path = state.dir.join(LIST_FILE);
-    if path.exists() {
-        let _ = fs::copy(&path, state.dir.join("list.backup.json"));
-    }
-    write_atomic(&path, &json)?;
-    show_count(&app, open_count(&state.dir));
-    Ok(())
+fn save_list(app: AppHandle, state: State<AppState>, json: String) -> Result<listfile::Saved, String> {
+    let dir = state.list_dir();
+    let saved = listfile::write(&dir, &state.dir, &json)?;
+    show_count(&app, open_count(&dir));
+    Ok(saved)
+}
+
+/// Moves the list to another folder (a Syncthing folder, to share it with
+/// the phone), or back to the data folder when `folder` is empty.
+#[tauri::command]
+fn set_list_folder(app: AppHandle, state: State<AppState>, folder: String) -> Result<SettingsView, String> {
+    let to = if folder.trim().is_empty() { state.dir.clone() } else { folder_from(&folder)? };
+    let from = state.list_dir();
+    listfile::move_to(&from, &to, &state.dir)?;
+    let mut s = state.settings.lock().unwrap();
+    s.list_folder = if to == state.dir { String::new() } else { to.to_string_lossy().into_owned() };
+    save_settings(&state.dir, &s);
+    let v = view(&state, &s);
+    drop(s);
+    show_count(&app, open_count(&to));
+    Ok(v)
 }
 
 /// The top line of the tray menu, kept up to date with how much is left to do.
@@ -366,6 +405,8 @@ struct SettingsView {
     #[serde(flatten)]
     settings: Settings,
     data_folder: String,
+    /// Where list.json is now.
+    list_dir: String,
     next_reminder: String,
 }
 
@@ -376,6 +417,7 @@ fn view(state: &AppState, s: &Settings) -> SettingsView {
     SettingsView {
         settings: s.clone(),
         data_folder: state.dir.to_string_lossy().into_owned(),
+        list_dir: list_dir_of(&state.dir, s).to_string_lossy().into_owned(),
         next_reminder: if s.reminder_on { next } else { String::new() },
     }
 }
@@ -484,7 +526,7 @@ fn set_update_check(state: State<AppState>, on: bool) {
 
 #[tauri::command]
 fn test_reminder(app: AppHandle, state: State<AppState>) {
-    notify(&app, &state.dir);
+    notify(&app, &state.list_dir());
 }
 
 /// Once the window is closed, start Do It over, hidden in the tray. The web
@@ -520,6 +562,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load_list,
             save_list,
+            set_list_folder,
             get_settings,
             set_settings,
             test_reminder,
@@ -569,7 +612,7 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
-            let n = open_count(&app.state::<AppState>().dir);
+            let n = open_count(&app.state::<AppState>().list_dir());
             show_count(app.handle(), n);
 
             if !start_hidden {
