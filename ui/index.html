@@ -185,10 +185,10 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
     <div class="pagehead"><h2>Settings</h2></div>
     <div class="set">
       <div class="pc-only">
-      <h3>Weekly reminder</h3>
+      <h3>Reminder</h3>
       <div class="line"><label><input type="checkbox" id="sRemOn"> Remind me to check my Do It list</label></div>
       <div class="line">
-        Every
+        <select id="sRemOften"><option value="week">Every week on</option><option value="day">Every day</option></select>
         <select id="sRemDay">
           <option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option>
           <option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option>
@@ -587,6 +587,8 @@ function pad(n){ return String(n).padStart(2, "0"); }
 function showSettings(s){
   $("sRemOn").checked = s.reminder_on;
   $("sRemDay").value = s.reminder_day;
+  $("sRemOften").value = s.reminder_daily ? "day" : "week";
+  $("sRemDay").classList.toggle("hidden", !!s.reminder_daily);
   $("sRemTime").value = pad(s.reminder_hour) + ":" + pad(s.reminder_minute);
   $("sAuto").checked = s.autostart;
   $("sFolder").textContent = s.list_dir || "(this browser)";
@@ -594,8 +596,8 @@ function showSettings(s){
   if(document.activeElement !== $("sSyncDir")) $("sSyncDir").value = s.list_folder || (s.phone ? s.list_dir : "");
   $("sSyncOff").classList.toggle("hidden", !s.list_folder);
   if(s.phone) return;
-  $("sNext").textContent = s.next_reminder ? "Next reminder: " + s.next_reminder : "The weekly reminder is off.";
-  ["sRemDay","sRemTime","sTest"].forEach(id => $(id).disabled = !s.reminder_on);
+  $("sNext").textContent = s.next_reminder ? "Next reminder: " + s.next_reminder : "The reminder is off.";
+  ["sRemOften","sRemDay","sRemTime","sTest"].forEach(id => $(id).disabled = !s.reminder_on);
 }
 async function loadSettings(){
   $("sTheme").value = localStorage.getItem("doit.theme") || "auto";
@@ -604,11 +606,11 @@ async function loadSettings(){
 }
 async function changeSettings(){
   const [h, m] = ($("sRemTime").value || "10:00").split(":").map(Number);
-  const change = {reminder_on:$("sRemOn").checked, reminder_day:+$("sRemDay").value, reminder_hour:h||0, reminder_minute:m||0, autostart:$("sAuto").checked};
+  const change = {reminder_on:$("sRemOn").checked, reminder_daily:$("sRemOften").value === "day", reminder_day:+$("sRemDay").value, reminder_hour:h||0, reminder_minute:m||0, autostart:$("sAuto").checked};
   if(!invoke) return;
   try{ showSettings(await invoke("set_settings", {change})); }catch(e){ toast("Couldn't save settings: " + e); }
 }
-["sRemOn","sRemDay","sRemTime","sAuto"].forEach(id => $(id).addEventListener("change", changeSettings));
+["sRemOn","sRemOften","sRemDay","sRemTime","sAuto"].forEach(id => $(id).addEventListener("change", changeSettings));
 $("sTest").onclick = () => invoke ? invoke("test_reminder") : toast("Reminders only show in the installed app.");
 async function useFolder(folder){
   if(!invoke) return;

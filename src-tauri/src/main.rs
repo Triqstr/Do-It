@@ -31,6 +31,8 @@ const AUTOSTART_FILE: &str = "do-it.desktop";
 struct Settings {
     /// Weekly reminder on or off.
     reminder_on: bool,
+    /// Remind every day instead of once a week.
+    reminder_daily: bool,
     /// Day of the weekly reminder, 0 = Monday ... 6 = Sunday.
     reminder_day: u32,
     /// Time of the weekly reminder, 24-hour clock.
@@ -57,6 +59,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             reminder_on: true,
+            reminder_daily: false,
             reminder_day: 0,
             reminder_hour: 10,
             reminder_minute: 0,
@@ -173,9 +176,27 @@ fn apply_autostart(on: bool) {
 
 // ---------- the weekly reminder ----------
 
-/// The most recent reminder time at or before `now`.
-fn last_due(now: DateTime<Local>, day: u32, hour: u32, minute: u32) -> Option<DateTime<Local>> {
-    let back = (now.weekday().num_days_from_monday() + 7 - day % 7) % 7;
+impl Settings {
+    /// None for every day, or the weekday of the weekly reminder.
+    fn reminder_weekday(&self) -> Option<u32> {
+        (!self.reminder_daily).then_some(self.reminder_day)
+    }
+    fn reminder_due(&self, now: DateTime<Local>) -> Option<DateTime<Local>> {
+        last_due(now, self.reminder_weekday(), self.reminder_hour, self.reminder_minute)
+    }
+    fn next_reminder(&self, now: DateTime<Local>) -> Option<DateTime<Local>> {
+        let step = if self.reminder_daily { 1 } else { 7 };
+        self.reminder_due(now).map(|d| d + Duration::days(step))
+    }
+}
+
+/// The most recent reminder time at or before `now`, on `day` of the week
+/// (0 = Monday), or on any day when `day` is None.
+fn last_due(now: DateTime<Local>, day: Option<u32>, hour: u32, minute: u32) -> Option<DateTime<Local>> {
+    let (back, step) = match day {
+        Some(day) => ((now.weekday().num_days_from_monday() + 7 - day % 7) % 7, 7),
+        None => (0, 1),
+    };
     let at = |date: NaiveDate| -> Option<DateTime<Local>> {
         let naive = date.and_hms_opt(hour.min(23), minute.min(59), 0)?;
         match Local.from_local_datetime(&naive) {
@@ -190,7 +211,7 @@ fn last_due(now: DateTime<Local>, day: u32, hour: u32, minute: u32) -> Option<Da
     if due <= now {
         Some(due)
     } else {
-        at(date - Duration::days(7))
+        at(date - Duration::days(step))
     }
 }
 
@@ -322,7 +343,7 @@ fn reminder_loop(app: AppHandle) {
         let fire = {
             let mut s = state.settings.lock().unwrap();
             let now = Local::now();
-            let due = last_due(now, s.reminder_day, s.reminder_hour, s.reminder_minute);
+            let due = s.reminder_due(now);
             match due {
                 Some(due) if s.reminder_on && s.last_reminded < due.timestamp() => {
                     s.last_reminded = now.timestamp();
@@ -411,8 +432,9 @@ struct SettingsView {
 }
 
 fn view(state: &AppState, s: &Settings) -> SettingsView {
-    let next = last_due(Local::now(), s.reminder_day, s.reminder_hour, s.reminder_minute)
-        .map(|d| (d + Duration::days(7)).format("%A %-d %B at %-I:%M %p").to_string())
+    let next = s
+        .next_reminder(Local::now())
+        .map(|d| d.format("%A %-d %B at %-I:%M %p").to_string())
         .unwrap_or_default();
     SettingsView {
         settings: s.clone(),
@@ -431,6 +453,8 @@ fn get_settings(state: State<AppState>) -> SettingsView {
 #[derive(Deserialize)]
 struct SettingsChange {
     reminder_on: bool,
+    #[serde(default)]
+    reminder_daily: bool,
     reminder_day: u32,
     reminder_hour: u32,
     reminder_minute: u32,
@@ -441,10 +465,12 @@ struct SettingsChange {
 fn set_settings(state: State<AppState>, change: SettingsChange) -> SettingsView {
     let mut s = state.settings.lock().unwrap();
     let schedule_changed = s.reminder_day != change.reminder_day
+        || s.reminder_daily != change.reminder_daily
         || s.reminder_hour != change.reminder_hour
         || s.reminder_minute != change.reminder_minute
         || (!s.reminder_on && change.reminder_on);
     s.reminder_on = change.reminder_on;
+    s.reminder_daily = change.reminder_daily;
     s.reminder_day = change.reminder_day % 7;
     s.reminder_hour = change.reminder_hour.min(23);
     s.reminder_minute = change.reminder_minute.min(59);
@@ -647,7 +673,7 @@ mod tests {
     fn last_due_is_past_and_within_a_week() {
         let now = Local::now();
         for day in 0..7 {
-            let due = last_due(now, day, 10, 0).unwrap();
+            let due = last_due(now, Some(day), 10, 0).unwrap();
             assert!(due <= now);
             assert!(now - due < Duration::days(7));
             assert_eq!(due.weekday().num_days_from_monday(), day);
@@ -655,14 +681,22 @@ mod tests {
     }
 
     #[test]
+    fn daily_ten_am() {
+        let now = Local.with_ymd_and_hms(2026, 12, 18, 11, 0, 0).unwrap();
+        assert_eq!(last_due(now, None, 10, 0).unwrap(), Local.with_ymd_and_hms(2026, 12, 18, 10, 0, 0).unwrap());
+        let now = Local.with_ymd_and_hms(2026, 12, 18, 9, 0, 0).unwrap();
+        assert_eq!(last_due(now, None, 10, 0).unwrap(), Local.with_ymd_and_hms(2026, 12, 17, 10, 0, 0).unwrap());
+    }
+
+    #[test]
     fn monday_ten_am() {
         // Wednesday 16 Dec 2026, 9 PM: last due is Monday 14 Dec, 10 AM.
         let now = Local.with_ymd_and_hms(2026, 12, 16, 21, 0, 0).unwrap();
-        let due = last_due(now, 0, 10, 0).unwrap();
+        let due = last_due(now, Some(0), 10, 0).unwrap();
         assert_eq!(due, Local.with_ymd_and_hms(2026, 12, 14, 10, 0, 0).unwrap());
         // Monday 9:59 AM: still last week's.
         let now = Local.with_ymd_and_hms(2026, 12, 14, 9, 59, 0).unwrap();
-        let due = last_due(now, 0, 10, 0).unwrap();
+        let due = last_due(now, Some(0), 10, 0).unwrap();
         assert_eq!(due, Local.with_ymd_and_hms(2026, 12, 7, 10, 0, 0).unwrap());
     }
 }
