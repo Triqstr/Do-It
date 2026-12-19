@@ -140,6 +140,8 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
   .pickrow input[type=color]{width:44px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--field);cursor:pointer}
   .pickrow input[type=text]{width:110px;font-family:monospace}
   #pkSample{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--field);margin-bottom:10px;font-size:17px}
+  .hide-paths input.path{-webkit-text-security:disc}
+  .hide-paths code.path{color:var(--muted);font-style:italic}
   #toasts{position:fixed;right:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px}
   .toast{background:#2b2a27;color:#fff;border:1px solid #4a4741;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center}
   .toast span{flex:1;font-size:14px}
@@ -247,16 +249,17 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
       </div>
 
       <h3 id="sync"><span class="pc-only">Share with your phone</span><span class="phone-only">Share with your PC</span></h3>
-      <div class="line" style="font-size:14px">Your list is in <code id="sFolder">…</code></div>
+      <div class="line"><label><input type="checkbox" id="sShowPaths"> Show folder paths</label></div>
+      <div class="line" style="font-size:14px">Your list is in <code class="path" id="sFolder">…</code></div>
       <div class="line muted pc-only" style="font-size:14px;display:block">To have the same list on your phone, keep it in a folder that Syncthing shares with your phone, for example <code>~/Sync/Do It</code>. Type the folder here and choose <b>Use this folder</b>. Your list moves there, and if the phone's list is already there, the two are put together.</div>
       <div class="line muted phone-only" style="font-size:14px;display:block">In the Syncthing app on this phone, share this folder with your PC. On the PC, open Do It, go to <i>Settings</i> and choose the same Syncthing folder there.</div>
       <div class="line">
-        <input type="text" id="sSyncDir" placeholder="~/Sync/Do It" autocomplete="off" style="flex:1;min-width:200px">
+        <input type="text" class="path" id="sSyncDir" placeholder="~/Sync/Do It" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn small primary" id="sSyncUse">Use this folder</button>
         <button class="btn small pc-only hidden" id="sSyncOff">Stop sharing</button>
       </div>
       <div class="line hidden" id="sSyncMsg" style="display:block;white-space:pre-wrap"></div>
-      <div class="line muted" style="font-size:14px;display:block">If you change the list on both while they can't reach each other, Do It puts the changes together the next time they sync. A copy from just before the last change is kept in <code id="sData">…</code> as list.backup.json.</div>
+      <div class="line muted" style="font-size:14px;display:block">If you change the list on both while they can't reach each other, Do It puts the changes together the next time they sync. A copy from just before the last change is kept in <code class="path" id="sData">…</code> as list.backup.json.</div>
       <div class="line muted pc-only" style="font-size:14px">Closing the window keeps Do It running in the tray. To stop it, use Quit in the tray menu.</div>
     </div>
   </section>
@@ -639,8 +642,9 @@ function showSettings(s){
   $("sRemDay").classList.toggle("hidden", !!s.reminder_daily);
   $("sRemTime").value = pad(s.reminder_hour) + ":" + pad(s.reminder_minute);
   $("sAuto").checked = s.autostart;
-  $("sFolder").textContent = s.list_dir || "(this browser)";
-  $("sData").textContent = s.data_folder || "(this browser)";
+  $("sFolder").dataset.p = s.list_dir || "(this browser)";
+  $("sData").dataset.p = s.data_folder || "(this browser)";
+  paintPaths();
   if(document.activeElement !== $("sSyncDir")) $("sSyncDir").value = s.list_folder || (s.phone ? s.list_dir : "");
   $("sSyncOff").classList.toggle("hidden", !s.list_folder);
   if(s.phone) return;
@@ -670,6 +674,18 @@ async function useFolder(folder){
     await refresh();
   }catch(e){ msg.textContent = String(e); }
 }
+// Folder paths can be hidden, for example when sharing your screen.
+function paintPaths(){
+  const hide = localStorage.getItem("doit.hidePaths") === "1";
+  document.documentElement.classList.toggle("hide-paths", hide);
+  $("sShowPaths").checked = !hide;
+  document.querySelectorAll("code.path").forEach(c => c.textContent = hide ? "hidden" : (c.dataset.p || "…"));
+}
+$("sShowPaths").onchange = e => {
+  if(e.target.checked) localStorage.removeItem("doit.hidePaths"); else localStorage.setItem("doit.hidePaths", "1");
+  paintPaths();
+};
+paintPaths();
 $("sSyncUse").onclick = () => useFolder($("sSyncDir").value.trim());
 $("sSyncOff").onclick = async () => {
   if(await ask("Stop sharing? Your list moves back into Do It's own folder on this PC, and changes on the phone won't show up here any more.", "Stop sharing")) useFolder("");
