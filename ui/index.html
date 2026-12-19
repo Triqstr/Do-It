@@ -18,6 +18,16 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
   apply();
   if(mq && mq.addEventListener) mq.addEventListener("change", apply);
   window.applyTheme = apply;
+  // Your own text colors (Settings > Look), per device like the theme.
+  function inks(){
+    var r = document.documentElement.style;
+    [["doit.menuInk","--menu-ink"],["doit.inputInk","--input-ink"]].forEach(function(k){
+      var v = null; try{ v = localStorage.getItem(k[0]); }catch(e){}
+      if(v) r.setProperty(k[1], v); else r.removeProperty(k[1]);
+    });
+  }
+  inks();
+  window.applyInks = inks;
 })();
 </script>
 <style>
@@ -117,6 +127,19 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
   #updNotes{margin:4px 0 0;padding-left:20px;font-size:14px}
   .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;vertical-align:-2px;margin-right:6px}
   @keyframes spin{to{transform:rotate(360deg)}}
+  /* Your text colors. Highlighted tabs and buttons keep their own so they stay readable. */
+  .bar h1,.tab:not(.on),.btn:not(.primary):not(.danger),.chip:not(.on),select,.set .line,.set label,.pagehead label{color:var(--menu-ink,var(--ink))}
+  input[type=text],input[type=search],input[type=time],textarea,.dlg label input,.dlg label textarea{color:var(--input-ink,var(--ink))!important}
+  .set .line.muted{color:var(--muted);display:block}
+  .inkbtn{display:inline-flex;align-items:center;gap:8px}
+  .inkbtn i{display:inline-block;width:22px;height:22px;border-radius:6px;border:1px solid var(--line)}
+  .swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:8px 0 12px}
+  .sw{aspect-ratio:1;border-radius:8px;border:2px solid var(--line);cursor:pointer;padding:0}
+  .sw.on{outline:3px solid var(--accent);outline-offset:1px}
+  .pickrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .pickrow input[type=color]{width:44px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--field);cursor:pointer}
+  .pickrow input[type=text]{width:110px;font-family:monospace}
+  #pkSample{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--field);margin-bottom:10px;font-size:17px}
   #toasts{position:fixed;right:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px}
   .toast{background:#2b2a27;color:#fff;border:1px solid #4a4741;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center}
   .toast span{flex:1;font-size:14px}
@@ -216,6 +239,12 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
       <div class="line">Colors
         <select id="sTheme"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </div>
+      <div class="line">Menu and button text
+        <button class="btn small inkbtn" id="inkMenu"><i></i><span>Change…</span></button>
+      </div>
+      <div class="line">Text you type
+        <button class="btn small inkbtn" id="inkInput"><i></i><span>Change…</span></button>
+      </div>
 
       <h3 id="sync"><span class="pc-only">Share with your phone</span><span class="phone-only">Share with your PC</span></h3>
       <div class="line" style="font-size:14px">Your list is in <code id="sFolder">…</code></div>
@@ -269,6 +298,25 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
     <div class="btns">
       <button class="btn danger" value="yes" id="askYes">Yes</button>
       <button class="btn" value="no" id="askNo">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Color picker -->
+<dialog id="picker">
+  <form class="dlg" method="dialog">
+    <h3 id="pkTitle">Pick a color</h3>
+    <div class="swatches" id="pkSwatches"></div>
+    <div class="pickrow">
+      <label class="muted" style="font-size:13px;display:flex;align-items:center;gap:6px">Any color <input type="color" id="pkWheel"></label>
+      <input type="text" id="pkHex" maxlength="7" placeholder="#2b2a27" autocomplete="off" aria-label="Color code">
+    </div>
+    <div id="pkSample">Fix the squeaky back door</div>
+    <div class="btns">
+      <button class="btn primary" value="use">Use this color</button>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <span class="spacer"></span>
+      <button class="btn" value="reset" formnovalidate>Back to normal</button>
     </div>
   </form>
 </dialog>
@@ -630,7 +678,65 @@ function goSync(){
   show("settings");
   setTimeout(() => $("sync").scrollIntoView({behavior:"smooth", block:"start"}), 50);
 }
-$("sTheme").onchange = e => { localStorage.setItem("doit.theme", e.target.value); applyTheme(); };
+// ---------- text colors ----------
+const SWATCHES = ["#000000","#2b2a27","#4a4741","#76716a","#ffffff","#e7e4de","#c9c4ba","#9a6b2f",
+  "#b3412f","#d9534f","#e07b39","#c9a33f","#6b8e23","#2e7d32","#2f6f73","#4fa3a8",
+  "#1f5fa8","#3b82f6","#5b3fa8","#8e44ad","#c2185b","#e91e63","#795548","#37474f"];
+const INKS = {menu:{key:"doit.menuInk", btn:"inkMenu", title:"Menu and button text"},
+              input:{key:"doit.inputInk", btn:"inkInput", title:"Text you type"}};
+let picking = null, pickColor = "";
+function normalInk(){ return getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(); }
+function inkOf(which){ return localStorage.getItem(INKS[which].key) || ""; }
+function showInks(){
+  for(const w in INKS){
+    const b = $(INKS[w].btn), c = inkOf(w);
+    b.querySelector("i").style.background = c || normalInk();
+    b.querySelector("span").textContent = c ? c.toUpperCase() : "Normal";
+  }
+}
+function setPick(c){
+  pickColor = c;
+  $("pkSample").style.color = c || normalInk();
+  $("pkHex").value = c ? c.toUpperCase() : "";
+  if(/^#[0-9a-f]{6}$/i.test(c)) $("pkWheel").value = c;
+  document.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x.dataset.c === (c||"").toLowerCase()));
+}
+function openPicker(which){
+  picking = which;
+  $("pkTitle").textContent = INKS[which].title;
+  $("pkSample").textContent = which === "menu" ? "To Do  ·  Done  ·  Settings" : "Fix the squeaky back door";
+  const box = $("pkSwatches");
+  if(!box.children.length){
+    SWATCHES.forEach(c => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sw"; b.dataset.c = c; b.style.background = c; b.title = c.toUpperCase();
+      b.onclick = () => setPick(c);
+      box.appendChild(b);
+    });
+  }
+  setPick(inkOf(which) || normalInk());
+  $("picker").returnValue = "";
+  $("picker").showModal();
+}
+$("pkWheel").addEventListener("input", e => setPick(e.target.value));
+$("pkHex").addEventListener("input", e => {
+  let v = e.target.value.trim(); if(v && v[0] !== "#") v = "#" + v;
+  if(/^#[0-9a-f]{6}$/i.test(v)){ pickColor = v.toLowerCase(); $("pkSample").style.color = v; $("pkWheel").value = v;
+    document.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x.dataset.c === pickColor)); }
+});
+$("picker").addEventListener("close", () => {
+  const how = $("picker").returnValue, k = INKS[picking] && INKS[picking].key;
+  if(!k) return;
+  if(how === "use" && /^#[0-9a-f]{6}$/i.test(pickColor)) localStorage.setItem(k, pickColor.toLowerCase());
+  else if(how === "reset") localStorage.removeItem(k);
+  else return;
+  applyInks(); showInks();
+});
+$("inkMenu").onclick = () => openPicker("menu");
+$("inkInput").onclick = () => openPicker("input");
+showInks();
+
+$("sTheme").onchange = e => { localStorage.setItem("doit.theme", e.target.value); applyTheme(); showInks(); };
 
 // ---------- updates ----------
 let upd = {available:false, latest:"", updating:false};

@@ -14,6 +14,7 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Lives in the tray, lightly.** Closing the window keeps Do It running in the tray at about 40 MB; the window and its web engine are only loaded while it is open. Use the tray menu to open it or quit.
 - **Starts when you log in** (you can turn this off in Settings).
 - **Updates in one click.** Do It tells you when there's a new version and can update itself.
+- **Your own text colors** for menus and buttons, and for what you type, with a color picker (Settings > Look).
 - **Light and dark mode**, the same paper look as My Calendar.
 - **On your Android phone too.** The Do It phone app keeps the same list, shared with your PC by [Syncthing](https://syncthing.net). See below.
 - Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json` (or in your Syncthing folder once you share it), with a backup copy from just before the last change in `list.backup.json`.
