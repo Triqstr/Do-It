@@ -255,6 +255,7 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
       <div class="line muted phone-only" style="font-size:14px;display:block">In the Syncthing app on this phone, share this folder with your PC. On the PC, open Do It, go to <i>Settings</i> and choose the same Syncthing folder there.</div>
       <div class="line">
         <input type="text" class="path" id="sSyncDir" placeholder="~/Sync/Do It" autocomplete="off" style="flex:1;min-width:200px">
+        <button class="btn small pc-only" id="sSyncBrowse">Browse…</button>
         <button class="btn small primary" id="sSyncUse">Use this folder</button>
         <button class="btn small pc-only hidden" id="sSyncOff">Stop sharing</button>
       </div>
@@ -671,6 +672,8 @@ async function useFolder(folder){
   try{
     showSettings(await invoke("set_list_folder", {folder}));
     msg.textContent = folder ? "Done. Your list is now kept in this folder." : "Done. Your list is back in Do It's own folder and no longer shared.";
+    // Anything added while the folder couldn't be found is put together with the list there.
+    await save();
     await refresh();
   }catch(e){ msg.textContent = String(e); }
 }
@@ -687,6 +690,17 @@ $("sShowPaths").onchange = e => {
 };
 paintPaths();
 $("sSyncUse").onclick = () => useFolder($("sSyncDir").value.trim());
+// Pick the folder with the desktop's own folder chooser.
+$("sSyncBrowse").onclick = async () => {
+  if(!T || !T.dialog){ toast("Type the folder's path in the box instead."); return; }
+  try{
+    const start = $("sSyncDir").value.trim() || undefined;
+    const folder = await T.dialog.open({directory:true, multiple:false, title:"Choose the folder your list is in", defaultPath:start});
+    if(!folder) return;
+    $("sSyncDir").value = folder;
+    useFolder(folder);
+  }catch(e){ toast("Couldn't open the folder chooser: " + e); }
+};
 $("sSyncOff").onclick = async () => {
   if(await ask("Stop sharing? Your list moves back into Do It's own folder on this PC, and changes on the phone won't show up here any more.", "Stop sharing")) useFolder("");
 };

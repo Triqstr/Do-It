@@ -369,14 +369,27 @@ fn reminder_loop(app: AppHandle) {
 
 // ---------- commands the window calls ----------
 
+/// The list's folder, refusing one that has gone (moved or renamed): writing
+/// there would quietly start a second, empty list in the old place.
+fn checked_list_dir(state: &AppState) -> Result<PathBuf, String> {
+    let dir = state.list_dir();
+    if dir != state.dir && !dir.is_dir() {
+        return Err(format!(
+            "Your list folder {} isn't there any more. If you moved it, go to Settings > Share with your phone and use Browse… to choose where it is now.",
+            dir.display()
+        ));
+    }
+    Ok(dir)
+}
+
 #[tauri::command]
 fn load_list(state: State<AppState>) -> Result<String, String> {
-    listfile::read(&state.list_dir(), &state.dir)
+    listfile::read(&checked_list_dir(&state)?, &state.dir)
 }
 
 #[tauri::command]
 fn save_list(app: AppHandle, state: State<AppState>, json: String) -> Result<listfile::Saved, String> {
-    let dir = state.list_dir();
+    let dir = checked_list_dir(&state)?;
     let saved = listfile::write(&dir, &state.dir, &json)?;
     show_count(&app, open_count(&dir));
     Ok(saved)
@@ -581,6 +594,7 @@ fn main() {
     let start_hidden = std::env::args().any(|a| a == "--hidden");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Started again while already running: just show the window.
             show_window(app);

@@ -17,6 +17,7 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Your own text colors** for menus and buttons, and for what you type, with a color picker (Settings > Look).
 - **Light and dark mode**, the same paper look as My Calendar.
 - **On your Android phone too.** The Do It phone app keeps the same list, shared with your PC by [Syncthing](https://syncthing.net). See below.
+- **Choose where your list lives** in Settings > Share with your phone (type the folder or use **Browse…**). If that folder is moved, Do It says so instead of starting an empty list.
 - Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json` (or in your Syncthing folder once you share it), with a backup copy from just before the last change in `list.backup.json`.
 
 ## Install
