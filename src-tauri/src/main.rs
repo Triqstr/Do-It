@@ -563,6 +563,21 @@ fn set_update_check(state: State<AppState>, on: bool) {
     save_settings(&state.dir, &s);
 }
 
+const DONATE_URL: &str = "https://ko-fi.com/futureflow";
+
+/// Opens the donation page in the default web browser.
+#[tauri::command]
+fn open_donate() -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(DONATE_URL)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Couldn't open your web browser: {e}. The page is {DONATE_URL}"))
+}
+
 #[tauri::command]
 fn test_reminder(app: AppHandle, state: State<AppState>) {
     notify(&app, &state.list_dir());
@@ -606,6 +621,7 @@ fn main() {
             get_settings,
             set_settings,
             test_reminder,
+            open_donate,
             get_update_status,
             check_for_update,
             start_update,
