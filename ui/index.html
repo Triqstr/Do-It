@@ -236,7 +236,7 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
       </div>
       <div class="line" id="uStatus" style="display:block;white-space:pre-wrap"></div>
       <div class="line"><label><input type="checkbox" id="uAuto"> Look for a new version once a day and tell me</label></div>
-      <div class="line muted" style="font-size:14px">Updating downloads the new version from GitHub, builds it and restarts Do It. It takes a few minutes and your list is kept.</div>
+      <div class="line muted" style="font-size:14px">Updating gets the new version from GitHub and restarts Do It. Your list is kept.</div>
       </div>
 
       <h3>Look</h3>
@@ -801,7 +801,17 @@ function busy(msg){
 async function startUpdate(){
   if(!invoke) return;
   busy("Starting the update…");
-  try{ await invoke("start_update"); }catch(e){ failed(String(e)); }
+  try{
+    const how = await invoke("start_update");
+    if(how === "browser"){
+      // A downloaded copy: the new version is downloaded and installed by hand.
+      upd.updating = false;
+      ["uCheck","uGo"].forEach(id => $(id).disabled = false);
+      $("uStatus").textContent = "";
+      banner(`<b>The download page is open in your web browser.</b>\nDownload the new .deb (Debian, Ubuntu, Mint, SparkyLinux) or .AppImage and open it to install. Your list is kept.`,
+        [["Close", () => banner("")]]);
+    }
+  }catch(e){ failed(String(e)); }
 }
 function failed(msg){
   upd.updating = false;

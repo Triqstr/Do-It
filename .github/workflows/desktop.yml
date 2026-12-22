@@ -1,0 +1,77 @@
+# Builds Do It for Linux desktops (.deb and .AppImage).
+# Every change to main that touches the desktop app makes a GitHub release
+# with both files attached, named after the version in src-tauri/tauri.conf.json.
+name: Desktop app
+
+on:
+  push:
+    paths:
+      - "src-tauri/**"
+      - "ui/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # An older Ubuntu, so the build also runs on older systems such as Debian 12.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libfuse2 file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install the Tauri command line
+        run: npm install --global @tauri-apps/cli@2
+
+      - name: Build the app
+        run: tauri build --ci --bundles deb,appimage
+
+      - name: Name the files
+        id: files
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          DEB=$(find src-tauri/target/release/bundle/deb -name '*.deb' | head -n 1)
+          APPIMAGE=$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -n 1)
+          test -n "$DEB" && test -n "$APPIMAGE"
+          cp "$DEB" "Do-It-$VERSION-amd64.deb"
+          cp "$APPIMAGE" "Do-It-$VERSION-x86_64.AppImage"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Do-It-linux
+          path: |
+            Do-It-*.deb
+            Do-It-*.AppImage
+
+      - name: Publish it as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.files.outputs.version }}
+        run: |
+          TAG="desktop-v$VERSION"
+          DEB="Do-It-$VERSION-amd64.deb"
+          APPIMAGE="Do-It-$VERSION-x86_64.AppImage"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DEB" "$APPIMAGE" --clobber
+          else
+            gh release create "$TAG" "$DEB" "$APPIMAGE" --title "Do It for Linux $VERSION" --latest \
+              --notes "**Debian, Ubuntu, Mint, SparkyLinux:** download **$DEB** and open it to install (or run \`sudo apt install ./$DEB\`).
+
+          **Any other Linux:** download **$APPIMAGE**, make it executable (\`chmod +x $APPIMAGE\`) and run it.
+
+          Do It then lives in your system tray. See the README for details."
+          fi

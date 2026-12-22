@@ -538,7 +538,20 @@ async fn check_for_update(app: AppHandle) -> Result<update::UpdateInfo, String> 
 }
 
 #[tauri::command]
-fn start_update(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+fn start_update(app: AppHandle, state: State<AppState>) -> Result<String, String> {
+    if update::is_packaged(&state.dir) {
+        // Installed from a download: open the download page for the new version.
+        let latest = state.settings.lock().unwrap().latest_known.clone();
+        let page = update::release_page(&latest);
+        std::process::Command::new("xdg-open")
+            .arg(&page)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Couldn't open your web browser: {e}. The download page is {page}"))?;
+        return Ok("browser".into());
+    }
     {
         let mut busy = state.updating.lock().unwrap();
         if *busy {
@@ -553,7 +566,7 @@ fn start_update(app: AppHandle, state: State<AppState>) -> Result<(), String> {
             let _ = app.emit("update-failed", e);
         }
     });
-    Ok(())
+    Ok("building".into())
 }
 
 #[tauri::command]

@@ -20,7 +20,16 @@ Built in Rust with [Tauri](https://tauri.app), for Linux. Tested on XFCE, and it
 - **Choose where your list lives** in Settings > Share with your phone (type the folder or use **Browse…**). If that folder is moved, Do It says so instead of starting an empty list.
 - Your list is a plain file: `~/.local/share/io.github.triqstr.doit/list.json` (or in your Syncthing folder once you share it), with a backup copy from just before the last change in `list.backup.json`.
 
-## Install
+## Download
+
+The easiest way: get the newest **Do It for Linux** from the [Releases page](https://github.com/Triqstr/Do-It/releases).
+
+- **Debian, Ubuntu, Mint, SparkyLinux:** download the `.deb` and open it to install, or run `sudo apt install ./Do-It-*.deb`.
+- **Any other Linux:** download the `.AppImage`, make it executable (`chmod +x Do-It-*.AppImage`) and run it.
+
+Do It tells you when there's a new version. Click **Update now** and it opens the download page for it.
+
+## Build and install it yourself
 
 **1. Install the build tools Tauri needs** (one time). On SparkyLinux, Debian, Ubuntu or Mint:
 

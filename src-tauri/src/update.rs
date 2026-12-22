@@ -88,9 +88,73 @@ pub fn newer(latest: &str, current: &str) -> bool {
     false
 }
 
+const RELEASES_API: &str = "https://api.github.com/repos/Triqstr/Do-It/releases?per_page=30";
+const RELEASES_PAGE: &str = "https://github.com/Triqstr/Do-It/releases";
+const DESKTOP_TAG: &str = "desktop-v";
+
+/// True when Do It was installed from a downloaded package (.deb or
+/// AppImage) rather than built with install.sh from a git copy.
+pub fn is_packaged(data_dir: &Path) -> bool {
+    source_dir(data_dir).is_err()
+}
+
+/// The download page for a desktop version.
+pub fn release_page(version: &str) -> String {
+    if version.is_empty() {
+        RELEASES_PAGE.to_string()
+    } else {
+        format!("{RELEASES_PAGE}/tag/{DESKTOP_TAG}{version}")
+    }
+}
+
+/// For downloaded copies: the newest desktop release on GitHub.
+fn check_releases() -> Result<UpdateInfo, String> {
+    let out = Command::new("curl")
+        .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json", RELEASES_API])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Couldn't check for updates (curl is needed): {e}"))?;
+    if !out.status.success() {
+        return Err("Couldn't reach GitHub to check. Are you online?".into());
+    }
+    let list: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|_| "GitHub's answer couldn't be read.".to_string())?;
+    let mut best: Option<(String, Vec<String>)> = None;
+    for r in list.as_array().into_iter().flatten() {
+        if r.get("draft").and_then(|d| d.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let Some(v) = r.get("tag_name").and_then(|t| t.as_str()).and_then(|t| t.strip_prefix(DESKTOP_TAG)) else {
+            continue;
+        };
+        if best.as_ref().map(|(b, _)| newer(v, b)).unwrap_or(true) {
+            let notes = r
+                .get("body")
+                .and_then(|b| b.as_str())
+                .unwrap_or("")
+                .lines()
+                .map(|l| l.trim().trim_start_matches(['-', '*']).trim().to_string())
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .take(12)
+                .collect();
+            best = Some((v.to_string(), notes));
+        }
+    }
+    let (latest, notes) = best.ok_or("There's no desktop release on GitHub yet.")?;
+    let available = newer(&latest, CURRENT);
+    Ok(UpdateInfo {
+        current: CURRENT.into(),
+        latest,
+        available,
+        notes: if available { notes } else { Vec::new() },
+    })
+}
+
 /// Asks GitHub for the newest version. Needs the internet; takes a second or two.
 pub fn check(data_dir: &Path) -> Result<UpdateInfo, String> {
-    let dir = source_dir(data_dir)?;
+    let Ok(dir) = source_dir(data_dir) else {
+        return check_releases();
+    };
     git(&dir, &["fetch", "--quiet", "origin", "HEAD"])
         .map_err(|e| format!("Couldn't reach GitHub to check: {e}"))?;
     let toml = git(&dir, &["show", "FETCH_HEAD:src-tauri/Cargo.toml"])?;

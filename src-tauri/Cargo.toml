@@ -1,6 +1,6 @@
 [package]
 name = "do-it"
-version = "1.3.6"
+version = "1.3.7"
 description = "Do It: a journal-style to-do list that lives in your tray"
 authors = ["Triqstr"]
 license = "MIT"
