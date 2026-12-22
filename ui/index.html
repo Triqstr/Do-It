@@ -10,14 +10,61 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
 // Light / dark / match device, same as My Calendar.
 (function(){
   var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  // "Match my desktop theme": the desktop theme's own colors, when Do It can read them.
+  var sys = null;
+  var THEMED = ["--bg","--paper","--field","--ink","--muted","--line","--rule","--hover","--dow","--other",
+                "--accent","--accent-soft","--on-accent","--link","--appt","--ev-ink"];
+  function hex(c){ c = (c||"").replace("#",""); return c.length===6 ? [0,2,4].map(function(i){ return parseInt(c.substr(i,2),16); }) : null; }
+  function toHex(a){ return "#" + a.map(function(v){ return ("0"+Math.round(Math.max(0,Math.min(255,v))).toString(16)).slice(-2); }).join(""); }
+  function mix(a, b, t){ var x = hex(a), y = hex(b); return toHex(x.map(function(v,i){ return v + (y[i]-v)*t; })); }
+  function lum(c){ var a = hex(c).map(function(v){ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); }); return 0.2126*a[0]+0.7152*a[1]+0.0722*a[2]; }
+  function contrast(a, b){ var x = lum(a), y = lum(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); }
+  function themeVars(){
+    if(!sys) return null;
+    var bg = sys.theme_bg_color, fg = sys.theme_fg_color || sys.theme_text_color;
+    var base = sys.theme_base_color || bg, text = sys.theme_text_color || fg;
+    var sel = sys.theme_selected_bg_color, selFg = sys.theme_selected_fg_color || "#ffffff";
+    if(!hex(bg) || !hex(fg) || !hex(base) || !hex(text)) return null;
+    // A theme whose text can't be read on its own background: use Do It's look instead.
+    if(contrast(text, base) < 3 || contrast(fg, bg) < 3) return null;
+    if(!hex(sel) || contrast(sel, base) < 1.5){ sel = null; }
+    var line = hex(sys.borders) ? sys.borders : mix(bg, fg, 0.18);
+    var v = {"--bg":bg, "--paper":base, "--field":base, "--ink":text, "--muted":mix(base, text, 0.6),
+             "--line":line, "--rule":mix(base, fg, 0.1), "--hover":mix(base, fg, 0.05), "--dow":bg, "--other":bg};
+    if(sel){
+      v["--accent"] = sel; v["--appt"] = sel; v["--on-accent"] = contrast(selFg, sel) >= 3 ? selFg : (lum(sel) > 0.4 ? "#000000" : "#ffffff");
+      v["--accent-soft"] = mix(base, sel, 0.2); v["--ev-ink"] = text;
+      v["--link"] = contrast(sel, base) >= 3 ? sel : text;
+    }
+    return {dark: lum(base) < 0.2, vars: v};
+  }
   function apply(){
     var pick = "auto"; try{ pick = localStorage.getItem("doit.theme") || "auto"; }catch(e){}
-    var dark = pick==="dark" || (pick==="auto" && mq && mq.matches);
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    var r = document.documentElement, t = pick==="auto" ? themeVars() : null;
+    var dark = pick==="dark" || (pick==="auto" && (t ? t.dark : (sys && sys.prefer_dark) ? true : !!(mq && mq.matches)));
+    r.setAttribute("data-theme", dark ? "dark" : "light");
+    THEMED.forEach(function(k){ if(t && t.vars[k]) r.style.setProperty(k, t.vars[k]); else r.style.removeProperty(k); });
+    r.style.colorScheme = dark ? "dark" : "light";
   }
   apply();
   if(mq && mq.addEventListener) mq.addEventListener("change", apply);
   window.applyTheme = apply;
+  window.colorContrast = contrast;
+  // Ask the desktop for its theme's colors; checked again now and then to follow a theme change.
+  var lastSys = "";
+  function askDesktop(){
+    var T = window.__TAURI__;
+    if(!T || !T.core) return;
+    T.core.invoke("system_colors").then(function(c){
+      var k = JSON.stringify(c || {});
+      if(k === lastSys) return;
+      lastSys = k; sys = c && c.theme_bg_color ? c : null; apply();
+      if(window.showInks) window.showInks();
+    }).catch(function(){});
+  }
+  askDesktop();
+  window.addEventListener("focus", askDesktop);
+  setInterval(askDesktop, 5000);
   // Your own text colors (Settings > Look), per device like the theme.
   function inks(){
     var r = document.documentElement.style;
@@ -132,9 +179,12 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
   input[type=text],input[type=search],input[type=time],textarea,.dlg label input,.dlg label textarea{color:var(--input-ink,var(--ink))!important}
   .set .line.muted{color:var(--muted);display:block}
   .inkbtn{display:inline-flex;align-items:center;gap:8px}
-  .inkbtn i{display:inline-block;width:22px;height:22px;border-radius:6px;border:1px solid var(--line)}
+  .inkbtn i{display:inline-block;width:22px;height:22px;border-radius:6px;border:0;box-shadow:0 0 0 1px #fff,0 0 0 2px #000}
+  /* The text color settings always use the normal text color, so a color
+     picked close to the background can never hide the way back. */
+  .set .line.keepink,.btn.inkbtn,#picker .btn:not(.primary),#picker h3,#picker label{color:var(--ink)!important}
   .swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:8px 0 12px}
-  .sw{aspect-ratio:1;border-radius:8px;border:2px solid var(--line);cursor:pointer;padding:0}
+  .sw{aspect-ratio:1;border-radius:8px;border:0;box-shadow:0 0 0 1px #fff,0 0 0 2px #555;cursor:pointer;padding:0}
   .sw.on{outline:3px solid var(--accent);outline-offset:1px}
   .pickrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
   .pickrow input[type=color]{width:44px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--field);cursor:pointer}
@@ -241,12 +291,12 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
 
       <h3>Look</h3>
       <div class="line">Colors
-        <select id="sTheme"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <select id="sTheme"><option value="auto">Match my desktop theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </div>
-      <div class="line">Menu and button text
+      <div class="line keepink">Menu and button text
         <button class="btn small inkbtn" id="inkMenu"><i></i><span>Change…</span></button>
       </div>
-      <div class="line">Text you type
+      <div class="line keepink">Text you type
         <button class="btn small inkbtn" id="inkInput"><i></i><span>Change…</span></button>
       </div>
 
@@ -318,6 +368,7 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
       <input type="text" id="pkHex" maxlength="7" placeholder="#2b2a27" autocomplete="off" aria-label="Color code">
     </div>
     <div id="pkSample">Fix the squeaky back door</div>
+    <div id="pkWarn" class="hidden" style="color:var(--warn);font-size:14px;margin:-4px 0 10px">This color is hard to read on this background.</div>
     <div class="btns">
       <button class="btn primary" value="use">Use this color</button>
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
@@ -727,8 +778,13 @@ function showInks(){
     b.querySelector("span").textContent = c ? c.toUpperCase() : "Normal";
   }
 }
+function warnPick(c){
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--field").trim();
+  const ok = !/^#[0-9a-f]{6}$/i.test(c) || !/^#[0-9a-f]{6}$/i.test(bg) || colorContrast(c, bg) >= 3;
+  $("pkWarn").classList.toggle("hidden", ok);
+}
 function setPick(c){
-  pickColor = c;
+  pickColor = c; warnPick(c);
   $("pkSample").style.color = c || normalInk();
   $("pkHex").value = c ? c.toUpperCase() : "";
   if(/^#[0-9a-f]{6}$/i.test(c)) $("pkWheel").value = c;
@@ -754,7 +810,7 @@ function openPicker(which){
 $("pkWheel").addEventListener("input", e => setPick(e.target.value));
 $("pkHex").addEventListener("input", e => {
   let v = e.target.value.trim(); if(v && v[0] !== "#") v = "#" + v;
-  if(/^#[0-9a-f]{6}$/i.test(v)){ pickColor = v.toLowerCase(); $("pkSample").style.color = v; $("pkWheel").value = v;
+  if(/^#[0-9a-f]{6}$/i.test(v)){ pickColor = v.toLowerCase(); warnPick(pickColor); $("pkSample").style.color = v; $("pkWheel").value = v;
     document.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x.dataset.c === pickColor)); }
 });
 $("picker").addEventListener("close", () => {

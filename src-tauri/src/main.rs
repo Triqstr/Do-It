@@ -576,6 +576,36 @@ fn set_update_check(state: State<AppState>, on: bool) {
     save_settings(&state.dir, &s);
 }
 
+/// The desktop theme's colors, for "Match my desktop theme", as #rrggbb.
+/// GTK themes (XFCE, GNOME, MATE, Cinnamon...) name their colors the same way.
+#[tauri::command]
+fn system_colors(window: tauri::WebviewWindow) -> std::collections::HashMap<String, String> {
+    use gtk::prelude::*;
+    let mut out = std::collections::HashMap::new();
+    let Ok(gtk_window) = window.gtk_window() else { return out };
+    let ctx = gtk_window.style_context();
+    for name in [
+        "theme_bg_color",
+        "theme_fg_color",
+        "theme_base_color",
+        "theme_text_color",
+        "theme_selected_bg_color",
+        "theme_selected_fg_color",
+        "borders",
+    ] {
+        if let Some(c) = ctx.lookup_color(name) {
+            let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            out.insert(name.to_string(), format!("#{:02x}{:02x}{:02x}", ch(c.red()), ch(c.green()), ch(c.blue())));
+        }
+    }
+    if let Some(settings) = gtk::Settings::default() {
+        if settings.is_gtk_application_prefer_dark_theme() {
+            out.insert("prefer_dark".into(), "1".into());
+        }
+    }
+    out
+}
+
 const DONATE_URL: &str = "https://ko-fi.com/futureflow";
 
 /// Opens the donation page in the default web browser.
@@ -635,6 +665,7 @@ fn main() {
             set_settings,
             test_reminder,
             open_donate,
+            system_colors,
             get_update_status,
             check_for_update,
             start_update,
