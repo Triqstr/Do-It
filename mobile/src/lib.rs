@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 /// Where the list goes unless another folder is chosen: a "Do It" folder on
 /// the phone's own storage, which Syncthing can share.
@@ -114,10 +115,21 @@ fn set_list_folder(state: State<AppState>, folder: String) -> Result<SettingsVie
     Ok(view(&state))
 }
 
+const DONATE_URL: &str = "https://ko-fi.com/futureflow";
+
+/// Opens the donation page in the phone's web browser.
+#[tauri::command]
+fn open_donate(app: tauri::AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(DONATE_URL, None::<&str>)
+        .map_err(|e| format!("Couldn't open your web browser: {e}. The page is {DONATE_URL}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![load_list, save_list, get_settings, set_list_folder])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![load_list, save_list, get_settings, set_list_folder, open_donate])
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             fs::create_dir_all(&dir)?;

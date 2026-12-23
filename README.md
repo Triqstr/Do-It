@@ -100,6 +100,10 @@ Goals before calling it stable:
 
 **Report bugs:** open an issue at https://github.com/Triqstr/Do-It/issues. Say which version you have, what you did and what happened. Issues are public, so leave out anything private from your list.
 
+## Support Do It
+
+Do It is free. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/futureflow). There is also a **♥ Donate** button at the top of the app, on the PC and on Android.
+
 ## How this was made
 
 I am not a programmer by background. The code was written with the help of an AI assistant (Claude, by Anthropic). I direct the design and test the app. Bug reports and code reviews are welcome.

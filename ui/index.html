@@ -193,6 +193,7 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
   .hide-paths input.path{-webkit-text-security:disc}
   .hide-paths code.path{color:var(--muted);font-style:italic}
   #donateBtn{color:#c2185b}
+  html.phone #search{width:auto;min-width:0;flex:1 1 90px}
   #toasts{position:fixed;right:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px}
   .toast{background:#2b2a27;color:#fff;border:1px solid #4a4741;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center}
   .toast span{flex:1;font-size:14px}
@@ -217,7 +218,7 @@ if(/Android/i.test(navigator.userAgent)) document.documentElement.classList.add(
     <span class="spacer"></span>
     <input type="search" id="search" placeholder="Search…" aria-label="Search">
     <button class="btn primary" id="addBtn">+ Add</button>
-    <button class="btn pc-only" id="donateBtn" title="Support Do It on Ko-fi">♥ Donate</button>
+    <button class="btn" id="donateBtn" title="Support Do It on Ko-fi">♥ Donate</button>
   </div>
 </header>
 
