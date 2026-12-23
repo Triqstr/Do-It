@@ -14,8 +14,8 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Signs the release build. The key is in mobile/signing; the build on
-// GitHub writes keystore.properties to point at it.
+// Signs the release build. The key is kept in GitHub's encrypted secrets; the
+// build on GitHub writes keystore.properties to point at it.
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
     if (propFile.exists()) {

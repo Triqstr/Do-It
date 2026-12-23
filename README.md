@@ -75,7 +75,9 @@ The phone app shows the same list as the PC. The two don't talk to each other di
 
 To stop sharing, click **Stop sharing** in the same place: the list moves back to Do It's own folder on the PC.
 
-The weekly reminder stays on the PC. The phone app is built on GitHub from the `mobile` folder each time it changes (see `.github/workflows/android.yml`); `mobile/signing` holds the key it is signed with, so a newer version installs over the old one and keeps your list.
+The weekly reminder stays on the PC. The phone app is built on GitHub from the `mobile` folder each time it changes (see `.github/workflows/android.yml`); it is signed with a private key kept in GitHub's encrypted secrets, so a newer version installs over the old one and keeps your list.
+
+**If you installed version 1.3.0:** its signing key was public, so it has been replaced. Android won't install newer versions over 1.3.0. Make sure your list has synced to your PC, uninstall Do It from the phone, then install the newest version. You only need to do this once.
 
 ## If something doesn't show up
 

@@ -1,2 +1,6 @@
 src-tauri/target/
 src-tauri/gen/
+
+# Signing keys never belong in this repository.
+*.jks
+*.keystore

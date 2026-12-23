@@ -45,13 +45,25 @@ jobs:
       - name: Install the Tauri command line
         run: npm install --global @tauri-apps/cli@2
 
-      - name: Point the build at the signing key
+      # The key and its password are kept in GitHub's encrypted secrets, never
+      # in this repository. Settings > Secrets and variables > Actions.
+      - name: Get the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          cat > mobile/gen/android/keystore.properties <<PROPS
-          storeFile=$GITHUB_WORKSPACE/mobile/signing/do-it.jks
-          keyAlias=do-it
-          password=do-it-android
-          PROPS
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD first."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/do-it.jks"
+          keytool -list -keystore "$RUNNER_TEMP/do-it.jks" -storepass:env KEYSTORE_PASSWORD -alias do-it > /dev/null
+          {
+            echo "storeFile=$RUNNER_TEMP/do-it.jks"
+            echo "keyAlias=do-it"
+            echo "password=$KEYSTORE_PASSWORD"
+          } > mobile/gen/android/keystore.properties
 
       - name: Build the app
         working-directory: mobile
