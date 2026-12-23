@@ -86,6 +86,24 @@ The weekly reminder stays on the PC. The phone app is built on GitHub from the `
 - **No password window when updating:** the password window comes from your desktop's polkit agent, which XFCE, GNOME, KDE, Cinnamon and MATE all normally run. On a minimal setup, install one (for example `sudo apt install mate-polkit` or `lxpolkit`), or update from a terminal with `cd Do-It && git pull && ./install.sh`.
 - **No notification:** check that a notification service is running. On XFCE it's `xfce4-notifyd`. In Do It, *Settings > Show it now* sends a test.
 
+## Project status
+
+Do It is **alpha**. I use it every day, but nobody else has tried it yet. The version number is already above 1.0, but that does not mean the app is stable.
+
+Goals before calling it stable:
+
+- Other people have used it on their own computers and phones without serious problems.
+- The automated tests run before every release.
+- Sharing the list between PC and phone has been used for a long time without losing anything.
+
+**Back up your list:** Do It keeps only one backup, from just before the last change. Now and then, copy `list.json` to another disk. It is in `~/.local/share/io.github.triqstr.doit/`, or in your Syncthing folder if you share the list with your phone.
+
+**Report bugs:** open an issue at https://github.com/Triqstr/Do-It/issues. Say which version you have, what you did and what happened. Issues are public, so leave out anything private from your list.
+
+## How this was made
+
+I am not a programmer by background. The code was written with the help of an AI assistant (Claude, by Anthropic). I direct the design and test the app. Bug reports and code reviews are welcome.
+
 ## How it's built
 
 - `src-tauri/src/main.rs`: the tray icon, saving the list, settings, the weekly reminder and starting at login.
