@@ -674,6 +674,8 @@ function toast(msg, btnLabel, onBtn){
 
 // ---------- tabs, search, sort ----------
 function show(v){
+  // Each page starts at the top, so the newest done item is in view.
+  if(v !== view) window.scrollTo(0, 0);
   view = v;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   ["todo","done","settings"].forEach(x => $("v-" + x).classList.toggle("hidden", x !== v));
