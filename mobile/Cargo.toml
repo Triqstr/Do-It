@@ -1,6 +1,6 @@
 [package]
 name = "do-it-phone"
-version = "1.3.2"
+version = "1.4.1"
 description = "Do It for Android: the same list as on the PC, shared with Syncthing"
 authors = ["Triqstr"]
 license = "MIT"
